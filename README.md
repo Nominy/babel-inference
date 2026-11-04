@@ -155,6 +155,50 @@ it does not destroy a backend GPU device potentially shared with another owner.
 No Chrome, extension-settings or editor DTO import belongs in this package.
 Model installation and its existing validation policy remain host responsibilities.
 
+## Autoresearch inference harness
+
+From the parent Babel checkout, `bash autoresearch.sh` launches
+`bench/autoresearch.mjs` in a detached psmux session. Use Git Bash on Windows.
+The printed run directory retains aggregate status/events/raw process output and
+separate `lfm3/` and `zipenhancer/` checkpoints. The controller prints metrics
+only after both adapters complete their fixed inventory and correctness gates.
+
+| Metric/workload | Measurement | Quality gate |
+|---|---|---|
+| `lfm3_ms` | Median of three sweeps over real clips `000`, `001`, `005` (0.806/3.156/16.585 s), after three shape-specific warmups; connector plus prefill/decode | Exact frozen token IDs/text/natural termination; CUDA embedding max error ≤0.125, mean error ≤0.01, row cosine ≥0.999 |
+| `zipenhancer_ms` | Median of three complete 104.1-second mono enhancement passes after one full warmup; WAV decode through encoded enhanced WAV | Frozen waveform relative RMSE ≤0.001 and max sample error ≤0.001; exact sample rate/frame count |
+| `inference_ms` | Sum of the two medians above; lower is better | Both model gates must pass |
+
+LFM3 uses the current shared JSEP connector backend and the separate native
+ORT 1.30 decoder, not a stale consumer build. Its frozen log-mel inputs exclude
+audio frontend time. ZipEnhancer bundles the current shared kernels, engine and
+DSP worker. Loading, reference comparisons and result persistence are untimed.
+These are representative kernel-development workloads, not a full recording
+corpus or Gold UI end-to-end latency.
+
+Private fixtures must already exist: LFM3 uses
+`D:/babel_experiment_runs/lfm3-onnx/{main,text-assets}` and
+`D:/babel_experiment_runs/lfm3-browser-runtime/dev300/data`; ZipEnhancer uses its
+package model assets, `D:/babel_experiment_runs/babel-editor-model-comparison/speaker-1.wav`,
+and the parent `.runs/inference-extraction/zip-before/run-0-speaker-1.wav`.
+Exact file identities are pinned or bound in the adapter/fixture modules.
+Missing assets fail; candidates never generate their own accepted references.
+Browser inference requests are restricted to the local asset server.
+
+Use `node shared/babel-inference/bench/autoresearch.mjs --out RUN --stop` from
+the parent checkout, then `bash autoresearch.sh --out RUN --resume`.
+Stop reaches adapters within five seconds. LFM3 declares a further 45-second
+setup/abort/teardown bound; ZipEnhancer drains the active chunk and requests
+browser shutdown after 31 seconds if needed. A force kill can lose an
+uncommitted unit and skip browser teardown. Atomic completed clip/pass receipts
+are validated on resume; interrupted units restart and fresh engines warm up.
+Changed source or incompatible inputs require a new run directory. The
+`--stop-after lfm3` control exercise exits 75 at the model boundary.
+
+GPU contention is recorded, never resolved by killing unrelated workloads.
+Do not treat contention-affected validation timings as evidence of speedup.
+All model execution is local; cumulative paid inference cost is zero.
+
 ## Real-model integration benchmark
 
 `bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native
