@@ -73,6 +73,10 @@ fixtures directly against this package, without an extension/backend bundle.
 Both tools persist per-case receipts, input bindings, events and terminal status.
 `STOP` drains the current case; rerunning the identical command resumes receipts.
 Use `bench/supervise.mjs` to retain raw stdout/stderr and unexpected child exits.
+The driver must persist a current terminal `status.json` (`completed`, `failed`
+or `stopped`, in `status`, `state` or `phase`). Freshness accepts `updatedAt`,
+`heartbeat`, `lastActivityAt`, `lastActivity` or `at`; an absent/stale receipt
+is not certified by process exit alone.
 
 ### `@nominy/babel-lfm3`
 
