@@ -154,6 +154,8 @@ external use of an intermediate; unsupported chains retain their original schedu
 An in-place final stage binds the reused activation only once and reads the saved
 anchor, avoiding cross-thread overwrite races. FP32 reduction order changes are
 admitted only through numerical parity and the frozen waveform-error gates.
+If that normalized value is private to a supported PReLU, the affine stage also
+applies the activation, eliminating its separate output write/read and dispatch.
 
 Constant column-bias additions can use the pinned packed MatMul epilogue, with
 the original batched-vector reshape and tile geometry. Fusion refuses a final

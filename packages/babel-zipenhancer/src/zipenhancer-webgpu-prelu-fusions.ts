@@ -93,11 +93,26 @@ export function createZipPreluFusions(
       result.push(schedule[index++]);
       continue;
     }
-    result.push({
-      id: where.id, name: `${where.name}::prelu`, kind: 'compute', op: 'ZipPrelu',
-      inputs: [x, slope], outputs: [...where.outputs], attributes: {},
-      sources: [...new Set(group.flatMap(node => node.sources))],
-    });
+    const normalized = result[result.length - 1];
+    if (normalized?.op === 'ZipNormalization' && normalized.inputs.length === 4
+      && normalized.outputs.length === 1 && normalized.outputs[0] === x
+      && !graphOutputs.has(rootOf(x)) && !aliased.has(rootOf(x))
+      && [...(consumers.get(rootOf(x)) ?? [])].every(id => group.some(node => node.id === id))) {
+      // The normalized value is private to this activation. Keep it in the final
+      // affine dispatch instead of materializing and reading it back on the GPU.
+      result.pop();
+      result.push({
+        id: where.id, name: `${normalized.name}::prelu`, kind: 'compute', op: 'ZipNormalizationPrelu',
+        inputs: [...normalized.inputs, slope], outputs: [...where.outputs], attributes: {},
+        sources: [...new Set([...normalized.sources, ...group.flatMap(node => node.sources)])],
+      });
+    } else {
+      result.push({
+        id: where.id, name: `${where.name}::prelu`, kind: 'compute', op: 'ZipPrelu',
+        inputs: [x, slope], outputs: [...where.outputs], attributes: {},
+        sources: [...new Set(group.flatMap(node => node.sources))],
+      });
+    }
     index += 3;
   }
   return result;

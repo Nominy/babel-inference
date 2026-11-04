@@ -450,7 +450,8 @@ export async function createZipWebGpuEngine(
   validated.computeNodes = createZipNormalizationFusions(plan, weights);
   validated.computeNodes = createZipLinearFusions(plan, validated.computeNodes);
   validated.computeNodes = createZipPreluFusions(plan, weights, validated.computeNodes);
-  const hasNormalization = validated.computeNodes.some(node => node.op === 'ZipNormalization');
+  const hasNormalizationPrelu = validated.computeNodes.some(node => node.op === 'ZipNormalizationPrelu');
+  const hasNormalization = hasNormalizationPrelu || validated.computeNodes.some(node => node.op === 'ZipNormalization');
   freezePlan(plan);
   requireCondition(navigator.gpu, 'WebGPU is unavailable');
   const adapter = options.adapter ?? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -541,7 +542,7 @@ export async function createZipWebGpuEngine(
     requireCondition(backend.device.limits.maxComputeWorkgroupStorageSize >= 21504 &&
       backend.device.limits.maxComputeInvocationsPerWorkgroup >= (hasNormalization ? 256 : 128) &&
       backend.device.limits.maxComputeWorkgroupSizeX >= (hasNormalization ? 256 : 128) &&
-      backend.device.limits.maxStorageBuffersPerShaderStage >= (hasNormalization ? 7 : 6), 'device limits cannot execute the planned kernels');
+      backend.device.limits.maxStorageBuffersPerShaderStage >= (hasNormalizationPrelu ? 8 : hasNormalization ? 7 : 6), 'device limits cannot execute the planned kernels');
     backend.device.addEventListener('uncapturederror', event => { fatal(event.error); });
     void backend.device.lost.then(info => { if (!closing) fatal(new Error(`ZipEnhancer GPU device lost: ${info.reason}: ${info.message}`)); });
     backend.device.pushErrorScope('out-of-memory');
@@ -573,6 +574,7 @@ export async function createZipWebGpuEngine(
     registerOperator('ZipRelativeAttention', attentionEntry);
     registerOperator('ZipSwoosh', swooshEntry);
     registerOperator('ZipNormalization', zipNormalization);
+    registerOperator('ZipNormalizationPrelu', zipNormalization);
     registerOperator('ZipLinear', zipLinear);
     registerOperator('ZipPrelu', zipPrelu);
     for (const node of validated.computeNodes) {

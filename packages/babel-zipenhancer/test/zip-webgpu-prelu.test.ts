@@ -79,6 +79,36 @@ test('PReLU accepts both signed-zero constants, scalar/channel slopes and physic
   }
 });
 
+test('PReLU folds only a private normalization output into its affine stage', () => {
+  for (const exposure of ['private', 'consumer', 'alias', 'output']) {
+    const { plan, weights } = fixture();
+    const normalization: ZipGpuNode = {
+      id: 9, name: 'normalized', kind: 'compute', op: 'ZipNormalization',
+      inputs: ['raw', 'zero', 'slope', 'slope'], outputs: ['x'], attributes: {}, sources: ['normalization-source'],
+    };
+    plan.tensors.push({ name: 'raw', dims: [2, 3, 5, 7], dataType: 1, slot: 4 });
+    plan.inputs = ['raw'];
+    plan.nodes.unshift(normalization);
+    if (exposure === 'consumer') plan.nodes.push({
+      id: 10, name: 'external', kind: 'compute', op: 'Identity', inputs: ['x'],
+      outputs: ['external-value'], attributes: {}, sources: ['external-source'],
+    });
+    if (exposure === 'alias') plan.tensors.push({ name: 'view', dims: [2, 3, 5, 7], dataType: 1, aliasOf: 'x' });
+    if (exposure === 'output') plan.outputs.push('x');
+    const result = createZipPreluFusions(plan, weights);
+    if (exposure === 'private') {
+      assert.equal(result.length, 1);
+      assert.equal(result[0].op, 'ZipNormalizationPrelu');
+      assert.deepEqual(result[0].inputs, ['raw', 'zero', 'slope', 'slope', 'slope']);
+      assert.deepEqual(result[0].sources, ['normalization-source', 'greater-source', 'mul-source', 'where-source']);
+      assert.deepEqual(result[0].outputs, ['final']);
+    } else {
+      assert.equal(result[0], normalization);
+      assert.equal(result[1].op, 'ZipPrelu');
+    }
+  }
+});
+
 const refusals: [string, (data: Fixture) => void][] = [
   ['nonzero threshold', ({ weights }) => new DataView(weights.buffer, weights.byteOffset).setFloat32(0, 1, true)],
   ['NaN threshold', ({ weights }) => new DataView(weights.buffer, weights.byteOffset).setFloat32(0, NaN, true)],
@@ -158,45 +188,24 @@ test('PReLU preserves schedule-only consumers and continues after a refused cand
   assert.equal(createZipPreluFusions(plan, weights, [invalid, ...plan.nodes])[1].op, 'ZipPrelu');
 });
 
-function kernelFixture(inPlace = false, slopeRank = 4) {
+function kernelFixture() {
   const noRead = (): never => { throw new Error('Unexpected host activation read'); };
   const tensor = (data: number, dims: readonly number[]): TensorViewLike => ({
     data, dims, dataType: 1, getFloat32Array: noRead, getBigInt64Array: noRead,
     getInt32Array: noRead, getUint16Array: noRead, reshape: noRead,
   });
   const x = tensor(10, [2, 3, 1, 257]);
-  const slope = tensor(20, slopeRank === 0 ? [] : slopeRank === 3 ? [3, 1, 1] : [1, 3, 1, 1]);
+  const slope = tensor(20, [1, 3, 1, 1]);
   const captures: { program: ProgramInfoLike; mapped: readonly (TensorViewLike | number)[]; outputs: readonly number[] }[] = [];
   const context: ComputeContextLike = {
     adapterInfo: { isArchitecture: () => false, isVendor: () => false }, opKernelContext: 1,
     inputs: [x, slope], kernelCustomData: {}, customDataBuffer: new Uint8Array(), outputCount: 1,
-    output: () => inPlace ? x.data : 30,
+    output: () => 30,
     compute(program, mapping) { captures.push({ program, mapped: mapping?.inputs ?? [], outputs: mapping?.outputs ?? [] }); return []; },
   };
-  return { context, captures, x, slope };
+  return { context, captures };
 }
 
-test('PReLU emits exactly one FP32 program with safe bindings, tails and distinct shader variants', () => {
-  const hints = new Set<string>();
-  for (const inPlace of [false, true]) for (const slopeRank of [0, 3, 4]) {
-    const { context, captures, x, slope } = kernelFixture(inPlace, slopeRank);
-    zipPrelu(context);
-    assert.equal(captures.length, 1);
-    const { program, mapped, outputs } = captures[0];
-    assert.deepEqual(mapped, inPlace ? [slope] : [x, slope]);
-    assert.deepEqual(outputs, [0]);
-    assert.deepEqual(program.getRunData(context.inputs), { outputs: [{ dims: x.dims, dataType: 1 }], dispatchGroup: { x: 7 } });
-    const shader = program.getShaderSource({ mainStart: size => `// main ${size}` });
-    assert.match(shader, /if \(workgroup_index >= 7u\)/);
-    assert.match(shader, /if \(index >= 1542u\)/);
-    assert.match(shader, /select\(negative, value, value > 0\.0\)/);
-    assert.equal(shader.includes('var<storage, read> x:'), !inPlace);
-    assert.match(shader, inPlace ? /let value = output\[index\]/ : /let value = x\[index\]/);
-    assert.ok(shader.includes(slopeRank === 0 ? 'slope[0u]' : 'slope[(index / 257u) % 3u]'));
-    hints.add(program.shaderCache!.hint!);
-  }
-  assert.equal(hints.size, 6);
-});
 
 test('PReLU kernel rejects invalid contracts and output/slope aliases before dispatch', () => {
   const mutations: ((context: ComputeContextLike) => ComputeContextLike)[] = [

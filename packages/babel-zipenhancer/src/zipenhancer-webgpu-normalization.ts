@@ -12,10 +12,10 @@ const KERNEL_ABI = 'zip-normalization-fp32-v1';
  */
 export function zipNormalization(context: ComputeContextLike): void {
   const inputs = context.inputs;
-  if (inputs.length !== 4 || context.outputCount !== 1) {
-    throw new Error('ZipNormalization requires X, epsilon, scale, bias and one output.');
+  if ((inputs.length !== 4 && inputs.length !== 5) || context.outputCount !== 1) {
+    throw new Error('ZipNormalization requires X, epsilon, scale, bias, optional PRelu slope and one output.');
   }
-  const [x, epsilon, scale, bias] = inputs;
+  const [x, epsilon, scale, bias, slope] = inputs;
   if (inputs.some(input => input.dataType !== 1)) {
     throw new Error('ZipNormalization supports only float32 storage.');
   }
@@ -37,6 +37,11 @@ export function zipNormalization(context: ComputeContextLike): void {
       input.dims[1] !== channels || input.dims[2] !== 1 || input.dims[3] !== 1)) {
       throw new Error(`ZipNormalization ${name} must be a scalar or [1,C,1,1].`);
     }
+  }
+  if (slope && slope.dims.length !== 0
+    && !(slope.dims.length === 3 && slope.dims[0] === channels && slope.dims[1] === 1 && slope.dims[2] === 1)
+    && !(slope.dims.length === 4 && slope.dims[0] === 1 && slope.dims[1] === channels && slope.dims[2] === 1 && slope.dims[3] === 1)) {
+    throw new Error('ZipNormalization PRelu slope must be a scalar, [C,1,1] or [1,C,1,1].');
   }
   const inPlace = x.data === context.output(0, x.dims);
   const key = `${KERNEL_ABI};${x.dims.join(',')}`;
@@ -120,11 +125,12 @@ ${helper.mainStart(LANES)}
   // the output and reads its own element before writing. No lane ever reads
   // another lane's element: in particular, the anchor is already in scratch.
   const affineInputs = inPlace ? [statistics, variance, epsilon, scale, bias] : [x, statistics, variance, epsilon, scale, bias];
+  if (slope) affineInputs.push(slope);
   const first = inPlace ? 0 : 1;
   const affineProgram: ProgramInfoLike = {
     name: 'ZipNormalizationAffine',
     shaderCache: {
-      hint: `${key};${scale.dims.length};${bias.dims.length};${Number(inPlace)}`,
+      hint: `${key};${scale.dims.length};${bias.dims.length};${Number(inPlace)};${slope?.dims.length ?? -1}`,
       inputDependencies: affineInputs.map(() => 'type'),
     },
     getRunData: () => ({
@@ -138,7 +144,8 @@ ${inPlace ? '' : '@group(0) @binding(0) var<storage, read> x: array<f32>;'}
 @group(0) @binding(${first + 2}) var<storage, read> epsilon: array<f32>;
 @group(0) @binding(${first + 3}) var<storage, read> scale: array<f32>;
 @group(0) @binding(${first + 4}) var<storage, read> bias: array<f32>;
-@group(0) @binding(${first + 5}) var<storage, read_write> output: array<f32>;
+${slope ? `@group(0) @binding(${first + 5}) var<storage, read> slope: array<f32>;` : ''}
+@group(0) @binding(${first + 5 + Number(Boolean(slope))}) var<storage, read_write> output: array<f32>;
 ${helper.mainStart(LANES)}
   // Check workgroup_index before forming a u32 element offset: backend
   // dispatch normalization can pad the flattened grid at large sizes.
@@ -153,7 +160,8 @@ ${helper.mainStart(LANES)}
   let denominator = sqrt(stabilized);
   let normalized = centered / denominator;
   let scaled = normalized * scale[${scale.dims.length === 0 ? '0u' : 'channel'}];
-  output[index] = scaled + bias[${bias.dims.length === 0 ? '0u' : 'channel'}];
+  let affine = scaled + bias[${bias.dims.length === 0 ? '0u' : 'channel'}];
+  output[index] = ${slope ? `select(affine * slope[${slope.dims.length === 0 ? '0u' : 'channel'}], affine, affine > 0.0)` : 'affine'};
 }`,
   };
   context.compute(affineProgram, { inputs: affineInputs, outputs: [0] });
