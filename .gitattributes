@@ -1,0 +1,9 @@
+# Identical source bytes on Windows and CI: consumers hash these files into their application source identity.
+* text=auto eol=lf
+*.png binary
+*.onnx binary
+*.bin binary
+*.f16 binary
+*.f32 binary
+*.gz binary
+*.wav binary

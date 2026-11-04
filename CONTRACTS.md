@@ -1,0 +1,14 @@
+# Contracts — Babel Inference
+
+User-facing rules this repo guarantees. Every rule names the tests that guard it; those tests are named `contract <ID>: …` and fail if the rule breaks.
+Changing, weakening or deleting a rule or its contract tests needs the user's explicit approval in the conversation (see AGENTS.md).
+
+This repo has no rules of its own yet. Its packages implement behaviour that consumer rules guarantee; those rules and their contract tests live in the consumer repo and must keep passing against every change here:
+
+## Consumer rules implemented here
+
+### Gold (`drafting/gold-drafting-extension/CONTRACTS.md`)
+- **C-LEASE-1 — A render-only lease works whatever the volunteer already cached.** Record hydration and rendering (`@nominy/babel-inference-core/e2e-record`: `hydrateE2ETiming`, `renderTimingRows`) restore a leased record in place of a different cached one.
+  Guarded by Gold `tests/local-model-runtime-llm.test.ts` — `contract C-LEASE-1: a render-only lease replaces a different cached draft text of its task instead of failing`.
+
+A change here that breaks a consumer contract test is a defect here, not in the consumer test.

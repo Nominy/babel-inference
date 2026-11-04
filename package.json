@@ -1,0 +1,22 @@
+{
+  "name": "babel-inference",
+  "private": true,
+  "version": "0.1.0-alpha.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/babel-inference-core"
+  ],
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.3"
+  }
+}

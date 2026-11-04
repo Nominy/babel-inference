@@ -1,0 +1,1795 @@
+{
+ "schema": "babel-local-ensemble-resources-v1",
+ "numeralValues": {
+  "ноль": {
+   "value": 0,
+   "kind": "unit"
+  },
+  "нуль": {
+   "value": 0,
+   "kind": "unit"
+  },
+  "один": {
+   "value": 1,
+   "kind": "unit"
+  },
+  "два": {
+   "value": 2,
+   "kind": "unit"
+  },
+  "три": {
+   "value": 3,
+   "kind": "unit"
+  },
+  "четыре": {
+   "value": 4,
+   "kind": "unit"
+  },
+  "пять": {
+   "value": 5,
+   "kind": "unit"
+  },
+  "шесть": {
+   "value": 6,
+   "kind": "unit"
+  },
+  "семь": {
+   "value": 7,
+   "kind": "unit"
+  },
+  "восемь": {
+   "value": 8,
+   "kind": "unit"
+  },
+  "девять": {
+   "value": 9,
+   "kind": "unit"
+  },
+  "десять": {
+   "value": 10,
+   "kind": "unit"
+  },
+  "одиннадцать": {
+   "value": 11,
+   "kind": "unit"
+  },
+  "двенадцать": {
+   "value": 12,
+   "kind": "unit"
+  },
+  "тринадцать": {
+   "value": 13,
+   "kind": "unit"
+  },
+  "четырнадцать": {
+   "value": 14,
+   "kind": "unit"
+  },
+  "пятнадцать": {
+   "value": 15,
+   "kind": "unit"
+  },
+  "шестнадцать": {
+   "value": 16,
+   "kind": "unit"
+  },
+  "семнадцать": {
+   "value": 17,
+   "kind": "unit"
+  },
+  "восемнадцать": {
+   "value": 18,
+   "kind": "unit"
+  },
+  "девятнадцать": {
+   "value": 19,
+   "kind": "unit"
+  },
+  "двадцать": {
+   "value": 20,
+   "kind": "unit"
+  },
+  "тридцать": {
+   "value": 30,
+   "kind": "unit"
+  },
+  "сорок": {
+   "value": 40,
+   "kind": "unit"
+  },
+  "пятьдесят": {
+   "value": 50,
+   "kind": "unit"
+  },
+  "шестьдесят": {
+   "value": 60,
+   "kind": "unit"
+  },
+  "семьдесят": {
+   "value": 70,
+   "kind": "unit"
+  },
+  "восемьдесят": {
+   "value": 80,
+   "kind": "unit"
+  },
+  "девяносто": {
+   "value": 90,
+   "kind": "unit"
+  },
+  "сто": {
+   "value": 100,
+   "kind": "unit"
+  },
+  "двести": {
+   "value": 200,
+   "kind": "unit"
+  },
+  "триста": {
+   "value": 300,
+   "kind": "unit"
+  },
+  "четыреста": {
+   "value": 400,
+   "kind": "unit"
+  },
+  "пятьсот": {
+   "value": 500,
+   "kind": "unit"
+  },
+  "шестьсот": {
+   "value": 600,
+   "kind": "unit"
+  },
+  "семьсот": {
+   "value": 700,
+   "kind": "unit"
+  },
+  "восемьсот": {
+   "value": 800,
+   "kind": "unit"
+  },
+  "девятьсот": {
+   "value": 900,
+   "kind": "unit"
+  },
+  "нулевой": {
+   "value": 0,
+   "kind": "ordinal"
+  },
+  "первый": {
+   "value": 1,
+   "kind": "ordinal"
+  },
+  "второй": {
+   "value": 2,
+   "kind": "ordinal"
+  },
+  "третий": {
+   "value": 3,
+   "kind": "ordinal"
+  },
+  "четвёртый": {
+   "value": 4,
+   "kind": "ordinal"
+  },
+  "четвертый": {
+   "value": 4,
+   "kind": "ordinal"
+  },
+  "пятый": {
+   "value": 5,
+   "kind": "ordinal"
+  },
+  "шестой": {
+   "value": 6,
+   "kind": "ordinal"
+  },
+  "седьмой": {
+   "value": 7,
+   "kind": "ordinal"
+  },
+  "восьмой": {
+   "value": 8,
+   "kind": "ordinal"
+  },
+  "девятый": {
+   "value": 9,
+   "kind": "ordinal"
+  },
+  "десятый": {
+   "value": 10,
+   "kind": "ordinal"
+  },
+  "одиннадцатый": {
+   "value": 11,
+   "kind": "ordinal"
+  },
+  "двенадцатый": {
+   "value": 12,
+   "kind": "ordinal"
+  },
+  "тринадцатый": {
+   "value": 13,
+   "kind": "ordinal"
+  },
+  "четырнадцатый": {
+   "value": 14,
+   "kind": "ordinal"
+  },
+  "пятнадцатый": {
+   "value": 15,
+   "kind": "ordinal"
+  },
+  "шестнадцатый": {
+   "value": 16,
+   "kind": "ordinal"
+  },
+  "семнадцатый": {
+   "value": 17,
+   "kind": "ordinal"
+  },
+  "восемнадцатый": {
+   "value": 18,
+   "kind": "ordinal"
+  },
+  "девятнадцатый": {
+   "value": 19,
+   "kind": "ordinal"
+  },
+  "двадцатый": {
+   "value": 20,
+   "kind": "ordinal"
+  },
+  "тридцатый": {
+   "value": 30,
+   "kind": "ordinal"
+  },
+  "сороковой": {
+   "value": 40,
+   "kind": "ordinal"
+  },
+  "пятидесятый": {
+   "value": 50,
+   "kind": "ordinal"
+  },
+  "шестидесятый": {
+   "value": 60,
+   "kind": "ordinal"
+  },
+  "семидесятый": {
+   "value": 70,
+   "kind": "ordinal"
+  },
+  "восьмидесятый": {
+   "value": 80,
+   "kind": "ordinal"
+  },
+  "девяностый": {
+   "value": 90,
+   "kind": "ordinal"
+  },
+  "сотый": {
+   "value": 100,
+   "kind": "ordinal"
+  },
+  "двухсотый": {
+   "value": 200,
+   "kind": "ordinal"
+  },
+  "трёхсотый": {
+   "value": 300,
+   "kind": "ordinal"
+  },
+  "трехсотый": {
+   "value": 300,
+   "kind": "ordinal"
+  },
+  "тысячный": {
+   "value": 1000,
+   "kind": "ordinal"
+  },
+  "миллионный": {
+   "value": 1000000,
+   "kind": "ordinal"
+  },
+  "двое": {
+   "value": 2,
+   "kind": "collective"
+  },
+  "трое": {
+   "value": 3,
+   "kind": "collective"
+  },
+  "четверо": {
+   "value": 4,
+   "kind": "collective"
+  },
+  "пятеро": {
+   "value": 5,
+   "kind": "collective"
+  },
+  "шестеро": {
+   "value": 6,
+   "kind": "collective"
+  },
+  "семеро": {
+   "value": 7,
+   "kind": "collective"
+  },
+  "восьмеро": {
+   "value": 8,
+   "kind": "collective"
+  },
+  "девятеро": {
+   "value": 9,
+   "kind": "collective"
+  },
+  "десятеро": {
+   "value": 10,
+   "kind": "collective"
+  },
+  "тысяча": {
+   "value": 1000,
+   "kind": "multiplier"
+  },
+  "миллион": {
+   "value": 1000000,
+   "kind": "multiplier"
+  },
+  "миллиард": {
+   "value": 1000000000,
+   "kind": "multiplier"
+  }
+ },
+ "casefold": {
+  "µ": "μ",
+  "ß": "ss",
+  "ŉ": "ʼn",
+  "ſ": "s",
+  "ǰ": "ǰ",
+  "ͅ": "ι",
+  "ΐ": "ΐ",
+  "ΰ": "ΰ",
+  "ς": "σ",
+  "ϐ": "β",
+  "ϑ": "θ",
+  "ϕ": "φ",
+  "ϖ": "π",
+  "ϰ": "κ",
+  "ϱ": "ρ",
+  "ϵ": "ε",
+  "և": "եւ",
+  "Ꭰ": "Ꭰ",
+  "Ꭱ": "Ꭱ",
+  "Ꭲ": "Ꭲ",
+  "Ꭳ": "Ꭳ",
+  "Ꭴ": "Ꭴ",
+  "Ꭵ": "Ꭵ",
+  "Ꭶ": "Ꭶ",
+  "Ꭷ": "Ꭷ",
+  "Ꭸ": "Ꭸ",
+  "Ꭹ": "Ꭹ",
+  "Ꭺ": "Ꭺ",
+  "Ꭻ": "Ꭻ",
+  "Ꭼ": "Ꭼ",
+  "Ꭽ": "Ꭽ",
+  "Ꭾ": "Ꭾ",
+  "Ꭿ": "Ꭿ",
+  "Ꮀ": "Ꮀ",
+  "Ꮁ": "Ꮁ",
+  "Ꮂ": "Ꮂ",
+  "Ꮃ": "Ꮃ",
+  "Ꮄ": "Ꮄ",
+  "Ꮅ": "Ꮅ",
+  "Ꮆ": "Ꮆ",
+  "Ꮇ": "Ꮇ",
+  "Ꮈ": "Ꮈ",
+  "Ꮉ": "Ꮉ",
+  "Ꮊ": "Ꮊ",
+  "Ꮋ": "Ꮋ",
+  "Ꮌ": "Ꮌ",
+  "Ꮍ": "Ꮍ",
+  "Ꮎ": "Ꮎ",
+  "Ꮏ": "Ꮏ",
+  "Ꮐ": "Ꮐ",
+  "Ꮑ": "Ꮑ",
+  "Ꮒ": "Ꮒ",
+  "Ꮓ": "Ꮓ",
+  "Ꮔ": "Ꮔ",
+  "Ꮕ": "Ꮕ",
+  "Ꮖ": "Ꮖ",
+  "Ꮗ": "Ꮗ",
+  "Ꮘ": "Ꮘ",
+  "Ꮙ": "Ꮙ",
+  "Ꮚ": "Ꮚ",
+  "Ꮛ": "Ꮛ",
+  "Ꮜ": "Ꮜ",
+  "Ꮝ": "Ꮝ",
+  "Ꮞ": "Ꮞ",
+  "Ꮟ": "Ꮟ",
+  "Ꮠ": "Ꮠ",
+  "Ꮡ": "Ꮡ",
+  "Ꮢ": "Ꮢ",
+  "Ꮣ": "Ꮣ",
+  "Ꮤ": "Ꮤ",
+  "Ꮥ": "Ꮥ",
+  "Ꮦ": "Ꮦ",
+  "Ꮧ": "Ꮧ",
+  "Ꮨ": "Ꮨ",
+  "Ꮩ": "Ꮩ",
+  "Ꮪ": "Ꮪ",
+  "Ꮫ": "Ꮫ",
+  "Ꮬ": "Ꮬ",
+  "Ꮭ": "Ꮭ",
+  "Ꮮ": "Ꮮ",
+  "Ꮯ": "Ꮯ",
+  "Ꮰ": "Ꮰ",
+  "Ꮱ": "Ꮱ",
+  "Ꮲ": "Ꮲ",
+  "Ꮳ": "Ꮳ",
+  "Ꮴ": "Ꮴ",
+  "Ꮵ": "Ꮵ",
+  "Ꮶ": "Ꮶ",
+  "Ꮷ": "Ꮷ",
+  "Ꮸ": "Ꮸ",
+  "Ꮹ": "Ꮹ",
+  "Ꮺ": "Ꮺ",
+  "Ꮻ": "Ꮻ",
+  "Ꮼ": "Ꮼ",
+  "Ꮽ": "Ꮽ",
+  "Ꮾ": "Ꮾ",
+  "Ꮿ": "Ꮿ",
+  "Ᏸ": "Ᏸ",
+  "Ᏹ": "Ᏹ",
+  "Ᏺ": "Ᏺ",
+  "Ᏻ": "Ᏻ",
+  "Ᏼ": "Ᏼ",
+  "Ᏽ": "Ᏽ",
+  "ᏸ": "Ᏸ",
+  "ᏹ": "Ᏹ",
+  "ᏺ": "Ᏺ",
+  "ᏻ": "Ᏻ",
+  "ᏼ": "Ᏼ",
+  "ᏽ": "Ᏽ",
+  "ᲀ": "в",
+  "ᲁ": "д",
+  "ᲂ": "о",
+  "ᲃ": "с",
+  "ᲄ": "т",
+  "ᲅ": "т",
+  "ᲆ": "ъ",
+  "ᲇ": "ѣ",
+  "ᲈ": "ꙋ",
+  "ẖ": "ẖ",
+  "ẗ": "ẗ",
+  "ẘ": "ẘ",
+  "ẙ": "ẙ",
+  "ẚ": "aʾ",
+  "ẛ": "ṡ",
+  "ẞ": "ss",
+  "ὐ": "ὐ",
+  "ὒ": "ὒ",
+  "ὔ": "ὔ",
+  "ὖ": "ὖ",
+  "ᾀ": "ἀι",
+  "ᾁ": "ἁι",
+  "ᾂ": "ἂι",
+  "ᾃ": "ἃι",
+  "ᾄ": "ἄι",
+  "ᾅ": "ἅι",
+  "ᾆ": "ἆι",
+  "ᾇ": "ἇι",
+  "ᾈ": "ἀι",
+  "ᾉ": "ἁι",
+  "ᾊ": "ἂι",
+  "ᾋ": "ἃι",
+  "ᾌ": "ἄι",
+  "ᾍ": "ἅι",
+  "ᾎ": "ἆι",
+  "ᾏ": "ἇι",
+  "ᾐ": "ἠι",
+  "ᾑ": "ἡι",
+  "ᾒ": "ἢι",
+  "ᾓ": "ἣι",
+  "ᾔ": "ἤι",
+  "ᾕ": "ἥι",
+  "ᾖ": "ἦι",
+  "ᾗ": "ἧι",
+  "ᾘ": "ἠι",
+  "ᾙ": "ἡι",
+  "ᾚ": "ἢι",
+  "ᾛ": "ἣι",
+  "ᾜ": "ἤι",
+  "ᾝ": "ἥι",
+  "ᾞ": "ἦι",
+  "ᾟ": "ἧι",
+  "ᾠ": "ὠι",
+  "ᾡ": "ὡι",
+  "ᾢ": "ὢι",
+  "ᾣ": "ὣι",
+  "ᾤ": "ὤι",
+  "ᾥ": "ὥι",
+  "ᾦ": "ὦι",
+  "ᾧ": "ὧι",
+  "ᾨ": "ὠι",
+  "ᾩ": "ὡι",
+  "ᾪ": "ὢι",
+  "ᾫ": "ὣι",
+  "ᾬ": "ὤι",
+  "ᾭ": "ὥι",
+  "ᾮ": "ὦι",
+  "ᾯ": "ὧι",
+  "ᾲ": "ὰι",
+  "ᾳ": "αι",
+  "ᾴ": "άι",
+  "ᾶ": "ᾶ",
+  "ᾷ": "ᾶι",
+  "ᾼ": "αι",
+  "ι": "ι",
+  "ῂ": "ὴι",
+  "ῃ": "ηι",
+  "ῄ": "ήι",
+  "ῆ": "ῆ",
+  "ῇ": "ῆι",
+  "ῌ": "ηι",
+  "ῒ": "ῒ",
+  "ΐ": "ΐ",
+  "ῖ": "ῖ",
+  "ῗ": "ῗ",
+  "ῢ": "ῢ",
+  "ΰ": "ΰ",
+  "ῤ": "ῤ",
+  "ῦ": "ῦ",
+  "ῧ": "ῧ",
+  "ῲ": "ὼι",
+  "ῳ": "ωι",
+  "ῴ": "ώι",
+  "ῶ": "ῶ",
+  "ῷ": "ῶι",
+  "ῼ": "ωι",
+  "ꭰ": "Ꭰ",
+  "ꭱ": "Ꭱ",
+  "ꭲ": "Ꭲ",
+  "ꭳ": "Ꭳ",
+  "ꭴ": "Ꭴ",
+  "ꭵ": "Ꭵ",
+  "ꭶ": "Ꭶ",
+  "ꭷ": "Ꭷ",
+  "ꭸ": "Ꭸ",
+  "ꭹ": "Ꭹ",
+  "ꭺ": "Ꭺ",
+  "ꭻ": "Ꭻ",
+  "ꭼ": "Ꭼ",
+  "ꭽ": "Ꭽ",
+  "ꭾ": "Ꭾ",
+  "ꭿ": "Ꭿ",
+  "ꮀ": "Ꮀ",
+  "ꮁ": "Ꮁ",
+  "ꮂ": "Ꮂ",
+  "ꮃ": "Ꮃ",
+  "ꮄ": "Ꮄ",
+  "ꮅ": "Ꮅ",
+  "ꮆ": "Ꮆ",
+  "ꮇ": "Ꮇ",
+  "ꮈ": "Ꮈ",
+  "ꮉ": "Ꮉ",
+  "ꮊ": "Ꮊ",
+  "ꮋ": "Ꮋ",
+  "ꮌ": "Ꮌ",
+  "ꮍ": "Ꮍ",
+  "ꮎ": "Ꮎ",
+  "ꮏ": "Ꮏ",
+  "ꮐ": "Ꮐ",
+  "ꮑ": "Ꮑ",
+  "ꮒ": "Ꮒ",
+  "ꮓ": "Ꮓ",
+  "ꮔ": "Ꮔ",
+  "ꮕ": "Ꮕ",
+  "ꮖ": "Ꮖ",
+  "ꮗ": "Ꮗ",
+  "ꮘ": "Ꮘ",
+  "ꮙ": "Ꮙ",
+  "ꮚ": "Ꮚ",
+  "ꮛ": "Ꮛ",
+  "ꮜ": "Ꮜ",
+  "ꮝ": "Ꮝ",
+  "ꮞ": "Ꮞ",
+  "ꮟ": "Ꮟ",
+  "ꮠ": "Ꮠ",
+  "ꮡ": "Ꮡ",
+  "ꮢ": "Ꮢ",
+  "ꮣ": "Ꮣ",
+  "ꮤ": "Ꮤ",
+  "ꮥ": "Ꮥ",
+  "ꮦ": "Ꮦ",
+  "ꮧ": "Ꮧ",
+  "ꮨ": "Ꮨ",
+  "ꮩ": "Ꮩ",
+  "ꮪ": "Ꮪ",
+  "ꮫ": "Ꮫ",
+  "ꮬ": "Ꮬ",
+  "ꮭ": "Ꮭ",
+  "ꮮ": "Ꮮ",
+  "ꮯ": "Ꮯ",
+  "ꮰ": "Ꮰ",
+  "ꮱ": "Ꮱ",
+  "ꮲ": "Ꮲ",
+  "ꮳ": "Ꮳ",
+  "ꮴ": "Ꮴ",
+  "ꮵ": "Ꮵ",
+  "ꮶ": "Ꮶ",
+  "ꮷ": "Ꮷ",
+  "ꮸ": "Ꮸ",
+  "ꮹ": "Ꮹ",
+  "ꮺ": "Ꮺ",
+  "ꮻ": "Ꮻ",
+  "ꮼ": "Ꮼ",
+  "ꮽ": "Ꮽ",
+  "ꮾ": "Ꮾ",
+  "ꮿ": "Ꮿ",
+  "ﬀ": "ff",
+  "ﬁ": "fi",
+  "ﬂ": "fl",
+  "ﬃ": "ffi",
+  "ﬄ": "ffl",
+  "ﬅ": "st",
+  "ﬆ": "st",
+  "ﬓ": "մն",
+  "ﬔ": "մե",
+  "ﬕ": "մի",
+  "ﬖ": "վն",
+  "ﬗ": "մխ"
+ },
+ "source": "D:\\babel_experiment_runs\\browser-ensemble\\runtime-bundle-browser-fp32-v1\\ensemble\\resources.json",
+ "morphology": {
+  "": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "а": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "а--": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ага": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "бабушка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "белых": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "блюд": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "болтать": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "большая": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "большие": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "большой": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "будильнику": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "бумажку": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "быть": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "в": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "вечера": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "взорвется": {
+   "lemma": "",
+   "yoForms": [
+    "взорвётся"
+   ],
+   "dateWord": false
+  },
+  "видео": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "виноватой": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "восемь": {
+   "lemma": "восемь",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "восемьдесят": {
+   "lemma": "восемьдесят",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "восемьсот": {
+   "lemma": "восемьсот",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "восьмое": {
+   "lemma": "восьмой",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "восьмым": {
+   "lemma": "восьмой",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "вот": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "вторая": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "второго": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "второе": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "второй": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "вторую": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "вторым": {
+   "lemma": "второй",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "выходных": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "гаджет": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "где-то": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "год": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": true
+  },
+  "года": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": true
+  },
+  "году": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": true
+  },
+  "грамм": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "да": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "два": {
+   "lemma": "два",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двадцати": {
+   "lemma": "двадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двадцать": {
+   "lemma": "двадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "две": {
+   "lemma": "два",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двенадцати": {
+   "lemma": "двенадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двенадцать": {
+   "lemma": "двенадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двести": {
+   "lemma": "двести",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двумя": {
+   "lemma": "два",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "двух": {
+   "lemma": "два",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "девяносто": {
+   "lemma": "девяносто",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "девяти": {
+   "lemma": "девять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "девять": {
+   "lemma": "девять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "декабря": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": true
+  },
+  "дел": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "день": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "десяти": {
+   "lemma": "десять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "десять": {
+   "lemma": "десять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "десять-пятнадцать": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "детьми": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "дней": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "дня": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "днях": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "долларов": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "друзей": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "евро": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ее": {
+   "lemma": "",
+   "yoForms": [
+    "её"
+   ],
+   "dateWord": false
+  },
+  "ему": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "есть": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "жез--": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "женщины": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "за": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "задач": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "задачу": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "занятий": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "и": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "игрока": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "идея": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "из": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "или": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "историю": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "квартир": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "килограмма": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "километра": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "километров": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "конечно": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "копейку": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "крайности": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "критерия": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "курсе": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "кухня": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "лет": {
+   "lemma": "",
+   "yoForms": [
+    "лёт"
+   ],
+   "dateWord": true
+  },
+  "листиковую": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "литров": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "лишний": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "людей": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "максимум": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "марта": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": true
+  },
+  "материала": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "месяца": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "месяцев": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "метров": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "миллион": {
+   "lemma": "миллион",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "миллиона": {
+   "lemma": "миллион",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "минут": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "минуты": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "могу": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "мы": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "на": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "назад": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "нас": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "не": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "недели": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "неделю": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "несколько": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "нет": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "но": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "носить": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "носком": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ну": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "один": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одиннадцати": {
+   "lemma": "одиннадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одиннадцать": {
+   "lemma": "одиннадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одна": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одним": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одно": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одного": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одной": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одному": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "одну": {
+   "lemma": "один",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "он": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "она": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "они": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "отзанимался": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "очередь": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ошибка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пакет": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первая": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первого": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первое": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первую": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первые": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первый": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первым": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "первыми": {
+   "lemma": "первый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "перекуров": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "подруги": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "позе": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "покупка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "полтора": {
+   "lemma": "полтора",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "порции": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "порядка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "порядок": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "привычка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "причин": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "причине": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "прорыв": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "птички": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пятеро": {
+   "lemma": "пятеро",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пяти": {
+   "lemma": "пять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пятидесяти": {
+   "lemma": "пятьдесят",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пятнадцать": {
+   "lemma": "пятнадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пять": {
+   "lemma": "пять",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "пятьдесят": {
+   "lemma": "пятьдесят",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "раз": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "раза": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "разные": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "разных": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "рецептик": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "роман": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "седьмом": {
+   "lemma": "седьмой",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "семи": {
+   "lemma": "семь",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "семь": {
+   "lemma": "семь",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "семьдесят": {
+   "lemma": "семьдесят",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "серий": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "серых": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ситуация": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "совершенно": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "сорок": {
+   "lemma": "сорок",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ста": {
+   "lemma": "сто",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "сто": {
+   "lemma": "сто",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "стороне": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "съесть": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "сыра": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "такие": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "такой": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "такую": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "там": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тележки": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "то": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "томов": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тонны": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "точно": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тремя": {
+   "lemma": "три",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "три": {
+   "lemma": "три",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тридцати": {
+   "lemma": "тридцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тридцать": {
+   "lemma": "тридцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тринадцать": {
+   "lemma": "тринадцать",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "триста": {
+   "lemma": "триста",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "трёх": {
+   "lemma": "три",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тысяч": {
+   "lemma": "тысяча",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тысячи": {
+   "lemma": "тысяча",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "тысячу": {
+   "lemma": "тысяча",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "у": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "ура": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "уровня": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "утра": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "учителя": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "фасона": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "часа": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "часам": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "часов": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "частей": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "человек": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "человека": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "чемоданом": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "четвёртом": {
+   "lemma": "четвёртый",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "четыре": {
+   "lemma": "четыре",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "четырех": {
+   "lemma": "четыре",
+   "yoForms": [
+    "четырёх"
+   ],
+   "dateWord": false
+  },
+  "что": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "шаг": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "шести": {
+   "lemma": "шесть",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "шесть": {
+   "lemma": "шесть",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "шестьдесят": {
+   "lemma": "шестьдесят",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "штук": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "э": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "это": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "я": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "языка": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  },
+  "японец": {
+   "lemma": "",
+   "yoForms": [],
+   "dateWord": false
+  }
+ }
+}

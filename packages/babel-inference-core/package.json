@@ -1,0 +1,129 @@
+{
+  "name": "@nominy/babel-inference-core",
+  "version": "0.1.0-alpha.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Inference contracts, errors, DSP, CTC/LLM-text decoding, morphology and decode-record assembly. No ONNX Runtime.",
+  "sideEffects": [
+    "./src/asr-frontend-worker.ts"
+  ],
+  "exports": {
+    "./contracts": {
+      "types": "./src/contracts.ts",
+      "default": "./src/contracts.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "default": "./src/errors.ts"
+    },
+    "./audio-dsp": {
+      "types": "./src/audio-dsp.ts",
+      "default": "./src/audio-dsp.ts"
+    },
+    "./asr-frontend": {
+      "types": "./src/asr-frontend.ts",
+      "default": "./src/asr-frontend.ts"
+    },
+    "./asr-frontend-protocol": {
+      "types": "./src/asr-frontend-protocol.ts",
+      "default": "./src/asr-frontend-protocol.ts"
+    },
+    "./asr-frontend-client": {
+      "types": "./src/asr-frontend-client.ts",
+      "default": "./src/asr-frontend-client.ts"
+    },
+    "./asr-frontend-worker": {
+      "types": "./src/asr-frontend-worker.ts",
+      "default": "./src/asr-frontend-worker.ts"
+    },
+    "./e2e-shared": {
+      "types": "./src/e2e-shared.ts",
+      "default": "./src/e2e-shared.ts"
+    },
+    "./e2e-segmentation": {
+      "types": "./src/e2e-segmentation.ts",
+      "default": "./src/e2e-segmentation.ts"
+    },
+    "./e2e-edge-frontend": {
+      "types": "./src/e2e-edge-frontend.ts",
+      "default": "./src/e2e-edge-frontend.ts"
+    },
+    "./e2e-decoder": {
+      "types": "./src/e2e-decoder.ts",
+      "default": "./src/e2e-decoder.ts"
+    },
+    "./e2e-lm": {
+      "types": "./src/e2e-lm.ts",
+      "default": "./src/e2e-lm.ts"
+    },
+    "./e2e-tag": {
+      "types": "./src/e2e-tag.ts",
+      "default": "./src/e2e-tag.ts"
+    },
+    "./e2e-text": {
+      "types": "./src/e2e-text.ts",
+      "default": "./src/e2e-text.ts"
+    },
+    "./e2e-numerals": {
+      "types": "./src/e2e-numerals.ts",
+      "default": "./src/e2e-numerals.ts"
+    },
+    "./e2e-encode": {
+      "types": "./src/e2e-encode.ts",
+      "default": "./src/e2e-encode.ts"
+    },
+    "./e2e-literal": {
+      "types": "./src/e2e-literal.ts",
+      "default": "./src/e2e-literal.ts"
+    },
+    "./e2e-record": {
+      "types": "./src/e2e-record.ts",
+      "default": "./src/e2e-record.ts"
+    },
+    "./morphology-dawg": {
+      "types": "./src/morphology-dawg.ts",
+      "default": "./src/morphology-dawg.ts"
+    },
+    "./morphology-analyzer": {
+      "types": "./src/morphology-analyzer.ts",
+      "default": "./src/morphology-analyzer.ts"
+    },
+    "./morphology-resources": {
+      "types": "./src/morphology-resources.ts",
+      "default": "./src/morphology-resources.ts"
+    },
+    "./enhancement-dsp": {
+      "types": "./src/enhancement-dsp.ts",
+      "default": "./src/enhancement-dsp.ts"
+    },
+    "./enhancement-worker-protocol": {
+      "types": "./src/enhancement-worker-protocol.ts",
+      "default": "./src/enhancement-worker-protocol.ts"
+    },
+    "./enhancement-worker": {
+      "types": "./src/enhancement-worker.ts",
+      "default": "./src/enhancement-worker.ts"
+    },
+    "./enhancement-worker-client": {
+      "types": "./src/enhancement-worker-client.ts",
+      "default": "./src/enhancement-worker-client.ts"
+    },
+    "./policy/polish": {
+      "types": "./src/policy/polish.ts",
+      "default": "./src/policy/polish.ts"
+    },
+    "./test-fixtures/*": "./test/fixtures/*"
+  },
+  "files": [
+    "src",
+    "test/fixtures"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts",
+    "fuzz:record": "node --import tsx scripts/fuzz-e2e-record.ts"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}

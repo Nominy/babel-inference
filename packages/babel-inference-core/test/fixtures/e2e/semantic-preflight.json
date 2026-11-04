@@ -1,0 +1,279 @@
+{
+ "schema": "babel-e2e-public-verification-v1",
+ "pass": true,
+ "complete": true,
+ "profile": "fp16-semantic-preflight-v1",
+ "strictNumericPass": false,
+ "validationOnly": true,
+ "productionApproved": false,
+ "privateVerificationSha256": "e49bfed19e960cf4fcf6c2786fbe3ad66798f41bd69927527fc6c1cc5515772c",
+ "checkpointSha256": "22323689c5d86b247f95430be7cf5f4c3e6504e3d555c141c42341e499696d87",
+ "files": {
+  "e2e-tag.fp16.onnx": "00644ba9b915f7823fb8d101b9ffdf107ee82e82315071abcc424f78699037c9",
+  "e2e-tag.json": "f21c225f497cf226cd9ed40dd715bd11ac753ecb62290e5c520fe0d9f725ef69",
+  "asr-frontend.json": "4b29ba7a9e7c910347fcc84fe9651150de6c3ef009885736b3ce287a3003048c",
+  "opmath-derivation.json": "60045f9feb8ce34d2610c47ace6fda048bb2dfce9b734c8e37e5a04fd855d5ac",
+  "linear-derivation.json": "2b8cda2247041e4794aab93f200c47c2213d478f51818ed2479855293eae9a0a"
+ },
+ "referenceIndexSha256": "066f4f64c59411bab8f9994dabc031e7f8f02271d927dfd1fdf55d231a188017",
+ "counts": {
+  "requestedClips": 60,
+  "completedClips": 60,
+  "passedClips": 60,
+  "strictComparisonPassedClips": 42
+ },
+ "numeric": {
+  "log_probs": {
+   "testedClips": 60,
+   "passedClips": 43,
+   "shapeAgreementClips": 60,
+   "finiteClips": 60,
+   "maxAbsError": 3.39013671875,
+   "atol": 0.08,
+   "rtol": 0.01
+  },
+  "encoded_lengths": {
+   "testedClips": 60,
+   "passedClips": 60,
+   "shapeAgreementClips": 60,
+   "finiteClips": 60,
+   "maxAbsError": 0.0,
+   "atol": 0.0,
+   "rtol": 0.0
+  },
+  "angle_logits": {
+   "testedClips": 60,
+   "passedClips": 59,
+   "shapeAgreementClips": 60,
+   "finiteClips": 60,
+   "maxAbsError": 0.3515625,
+   "atol": 0.08,
+   "rtol": 0.01
+  },
+  "encoder_features": {
+   "testedClips": 60,
+   "passedClips": 57,
+   "shapeAgreementClips": 60,
+   "finiteClips": 60,
+   "maxAbsError": 0.2818603515625,
+   "atol": 0.08,
+   "rtol": 0.01
+  }
+ },
+ "decoder": {
+  "canonicalExactCounts": {
+   "labels": 60,
+   "ids": 60,
+   "runs": 60,
+   "units": 60,
+   "probs": 60,
+   "spans": 60,
+   "text": 60
+  },
+  "onnxExactCounts": {
+   "labels": 55,
+   "ids": 60,
+   "runs": 55,
+   "units": 60,
+   "spans": 60,
+   "text": 60
+  },
+  "probabilities": {
+   "testedClips": 60,
+   "passedClips": 60,
+   "shapeAgreementClips": 60,
+   "finiteClips": 60,
+   "maxAbsError": 0.0056999921798706055,
+   "atol": 0.01,
+   "rtol": 0.0
+  }
+ },
+ "placement": {
+  "passedClips": 60,
+  "requiredGpuNodesMin": 1208,
+  "requiredGpuNodesMax": 1208,
+  "missingGpuNodes": 0,
+  "violations": 0,
+  "providerKernelCounts": {
+   "CUDAExecutionProvider": 105780,
+   "CPUExecutionProvider": 27660
+  },
+  "policySha256": "b2ad9fbc5f829a4586127b6c57f914bdbc6386c3b8f8ae84c629d0466a11da43",
+  "profileInventorySha256": "c1c9fda6dc5e766adf888aac76cb729514e93def51c003d46e8b2880b93f1986",
+  "webGpuHardwareProof": false
+ },
+ "frontend": {
+  "pass": true,
+  "sha256": "4b29ba7a9e7c910347fcc84fe9651150de6c3ef009885736b3ce287a3003048c",
+  "goldenCases": 3,
+  "maxAbsError": 8.487701416015625e-05
+ },
+ "precision": {
+  "graphInput": "float16",
+  "encoderFeatures": "float16",
+  "frontend": "float32",
+  "reference": {
+   "schema": "babel-e2e-cuda-reference-v1",
+   "dtype": "float16",
+   "device": "cuda"
+  },
+  "selectedRegimenEquivalent": false,
+  "dtypeProbeSha256": "cec29f7a159bb3065c2f004b600df34ad12cc2a1dc2178f9c170d568ab0408ab",
+  "candidateAutocast": false,
+  "selectedAutocast": true,
+  "selectedParameters": "float32",
+  "candidateParameters": "float16"
+ },
+ "runtime": {
+  "onnxruntimeVersion": "1.23.2",
+  "provider": "CUDAExecutionProvider",
+  "graphOptimizationLevel": "disabled",
+  "providerOptions": null,
+  "runtimeBindingSha256": "118295dfa33f58916f016b0ae256281d69f0dc6c2dfb52ac0aa211a1f220f9df",
+  "nativeLibraries": [
+   {
+    "name": "cublas64_12.dll",
+    "sha256": "0a60a7ecbf906f7f3842826fecaf412f1587ff6269729339245a1ec224364161"
+   },
+   {
+    "name": "cublasLt64_12.dll",
+    "sha256": "a21ddfc1c9cd090ab07d2c6aad235aa4f15fe60fe896d5db28adf7a279c09ef3"
+   },
+   {
+    "name": "cudart64_12.dll",
+    "sha256": "9d9b868955149875ac4ef43442aaaa8913d4a7b3e4d6dd60ee871626aa045768"
+   },
+   {
+    "name": "cudnn64_9.dll",
+    "sha256": "99a529a5c252fbc1efcb2f51860498aed053be878090f2094ac86638d4765021"
+   },
+   {
+    "name": "cudnn_adv64_9.dll",
+    "sha256": "8c99fc46ce20a206309e936d029a10c68f3b40b027e6eb41b2b08dca34e2c1a7"
+   },
+   {
+    "name": "cudnn_cnn64_9.dll",
+    "sha256": "c3c2aacf2b61563c72b14d2466da403c99c13d17dddddf62af2f5a1a299aa3a6"
+   },
+   {
+    "name": "cudnn_engines_precompiled64_9.dll",
+    "sha256": "c329d58cb49e3a1574d2bbdde12c6a53f787c12f813efa9db7efa8d16c4207fb"
+   },
+   {
+    "name": "cudnn_engines_runtime_compiled64_9.dll",
+    "sha256": "9d0cafc368b1998811f49509b031a4d69c5972a91a3210d89ae183ba7a918719"
+   },
+   {
+    "name": "cudnn_graph64_9.dll",
+    "sha256": "bd641fd259e877928ae9469efae7a40666d0b4db71ea1df18a40479378b75dfe"
+   },
+   {
+    "name": "cudnn_heuristic64_9.dll",
+    "sha256": "c81c3cd1d76fade865512ceb5318f793b1871097aa92afefcddf5e4dd6cbd924"
+   },
+   {
+    "name": "cudnn_ops64_9.dll",
+    "sha256": "92c09220f486c3eb3a456106e069667253f153792b2e8e91cba49db110a74f5e"
+   },
+   {
+    "name": "cufft64_11.dll",
+    "sha256": "619fcb005c8a18ffad478ff68b7a9cd154fa170e835dce9d41ff4fc0c0692113"
+   }
+  ]
+ },
+ "memory": {
+  "currentVerifierStagesPass": true,
+  "processTreePeakPrivateBytes": 3163287552,
+  "privateLimitBytes": 3221225472,
+  "gpuAllocatorCapBytes": 7516192768,
+  "gpuLimitBytes": 8589934592,
+  "gpuPeakBytes": null,
+  "allocatorCapIsUsageMeasurement": false,
+  "historicalScopes": [
+   {
+    "bindingSha256": "2993fb1ee720e193188a2c0ecc8c495db59449eb1ca41301c939f122910c25fe",
+    "memoryPassed": true,
+    "peakPrivateBytes": 3024285696,
+    "clipCount": 2
+   },
+   {
+    "bindingSha256": "774cf6ffc095ccf48b1268bddc724293f5a9d1231e2dc85b01807b110fbf4f5f",
+    "memoryPassed": false,
+    "peakPrivateBytes": 3288059904,
+    "clipCount": 29
+   },
+   {
+    "bindingSha256": "7f9da44ef84279afadd625461f0955bda0441cba1b34eff1fecd5fe2f92bdbdf",
+    "memoryPassed": true,
+    "peakPrivateBytes": 3178328064,
+    "clipCount": 1
+   },
+   {
+    "bindingSha256": "40c4eb7f38af1b3e306d0b2bddd5bb356a300fe5b5bfb041916619291af96a73",
+    "memoryPassed": false,
+    "peakPrivateBytes": 3244175360,
+    "clipCount": 7
+   }
+  ],
+  "referenceGenerationPeakPrivateBytes": 2841247744,
+  "referenceHistoricalScopes": [
+   {
+    "comparisonSha256": "9481d3d603d4b74b841e3d89836605f03868915f952762f53a252dbef1b2cd22",
+    "memoryPassed": false,
+    "peakPrivateBytes": 3245576192,
+    "reconciled": true,
+    "finalGlobalStateCheck": "not-reached"
+   },
+   {
+    "comparisonSha256": "9481d3d603d4b74b841e3d89836605f03868915f952762f53a252dbef1b2cd22",
+    "memoryPassed": true,
+    "peakPrivateBytes": 3177598976,
+    "reconciled": false,
+    "finalGlobalStateCheck": "passed"
+   }
+  ],
+  "scope": "Current disjoint verifier stages only. Historical verifier scopes are separate; reference-generation history is hash-bound private evidence, not implicitly passed."
+ },
+ "scope": "LIMITED fp16-semantic-preflight-v1 for private validation only; strict tensors failed. Not actual-data quality, selected-AMP equivalence, production approval, or WebGPU proof.",
+ "applicationDecisionSha256": "1494382f9b304ccb4c8a336bcd87b3f76cf36a8c597ea55a8cafa90c52c3d19a",
+ "privatePreflightSha256": "b350e6a4d6f05ff21a28f3041ae9c51aed6bed035be367c0ab955a0ed29af620",
+ "unitTiming": {
+  "testedClips": 60,
+  "passedClips": 60,
+  "maximumDifferenceFrames": 1,
+  "frameSeconds": 0.04,
+  "maximumDifferenceSeconds": 0.04
+ },
+ "lmBackendComparison": {
+  "privateReportSha256": "00e82aa1e99135302b4967c89ba21a9a1b6cf2064f377b9dc21ea13cdd99dcd4",
+  "lmSha256": "a9301a83f6863c37135c8d08aaed60c8dc5759c5fd0d3d8e5d925766ef1bb94a",
+  "searchSha256": "65b3c97b8b5c774222efe14f0ca52f10851481b33eab8e334fa67205c0b49fc8",
+  "executionDecisionSha256": "1494382f9b304ccb4c8a336bcd87b3f76cf36a8c597ea55a8cafa90c52c3d19a",
+  "testedClips": 60,
+  "passedClips": 59,
+  "semanticMismatchClips": 1,
+  "unitProbabilityPassedClips": 60,
+  "maxUnitProbabilityError": 0.0056999921798706055,
+  "unitTimingPassedClips": 59,
+  "maxUnitTimeDifferenceFrames": 1,
+  "frameSeconds": 0.04,
+  "complete": true,
+  "scope": "diagnostic-not-admission-gate",
+  "requiredActualQualityValidation": true,
+  "semanticExact": false,
+  "exactCounts": {
+   "labels": 55,
+   "ids": 59,
+   "runs": 55,
+   "units": 59,
+   "text": 59,
+   "spans": 60
+  }
+ },
+ "providerConfigurationEvidence": {
+  "kind": "legacy-bound-stage",
+  "gpuBindingSha256": "4c77865b42ffc40ab553393536fa63c35df74a88406b4ac7b64d748606a57dc3",
+  "conv1dPadding": "provider-default-0",
+  "actualOptionsReadbackAvailable": false
+ }
+}
