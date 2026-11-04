@@ -40,6 +40,47 @@ npm run fuzz:record --workspace @nominy/babel-inference-core -- --seed 1 --cases
 
 `<run dir>/status.json` is the live state, `events.jsonl` the event log; create `<run dir>/STOP` to stop after the current case; rerunning the same command resumes.
 
+## Real-model integration benchmark
+
+`bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native
+editor fixture with actual local model files. It does not emulate model execution.
+Supply `--workspace`, `--bundle`, `--speech`, `--helper`, `--builds-root`,
+`--builds` (comma-separated three-character arm names), and `--out`.
+Each arm is a built extension directory directly under `--builds-root`.
+Build Gold with `BABEL_DEV_LOCAL_MODEL_URL=http://127.0.0.1:8799/local-model`
+to match the benchmark supplier; `--port` can override that port.
+
+Run the driver through `bench/supervise.mjs RUN_DIRECTORY DRIVER [ARGS...]` inside
+a detached, uniquely named psmux session, with `PSMUX_SESSION_NAME` set to that
+name. The supervisor retains stdout/stderr in `process.log` and the terminal exit
+in `supervisor-status.json`, including a child that exits without its own receipt.
+The driver writes `status.json`, timestamped `events.jsonl`, `run.log`, GPU/CPU
+samples in `gpu.jsonl`, and full timing/draft output receipts under `steps/`.
+Progress includes inference phases and reported per-lane/window/token counters.
+Generated-token totals are generation caps, not known completion counts; no ETA
+is invented for them. Phase elapsed time is separate from whole-run elapsed time.
+`--volunteer-status` optionally records contention from an existing volunteer;
+the benchmark never stops that volunteer.
+
+Create `RUN_DIRECTORY/STOP` for graceful cancellation. The active unit drains,
+bounded by 30 minutes for installation/drafting and 10 minutes for the sample
+test; no new unit starts. Remove `STOP` and rerun the identical command to resume
+completed setup/round checkpoints. A cold/warm pair needs one live runtime:
+an interrupted pair restarts, while completed unit receipts remain available
+under `unit-receipts/`. Force-killing the session can bypass browser teardown.
+Use `--only setup-ARM` for a bounded install/sample smoke before the full run.
+Checkpoints bind built Gold bytes, Helper bytes, speech bytes, the model manifest,
+supplier URL and driver/surface code. A mismatch fails before inference; use a new
+run directory for changed inputs. This does not add cryptographic verification of
+model files beyond the model installer's existing checks.
+
+`node bench/compare.mjs BASELINE_RUN CANDIDATE_RUN` compares complete drafted rows,
+tokens, learned segments and CTC/LLM chunk data across three cold/warm rounds.
+Generated row IDs and build/cache provenance are not semantic comparison fields.
+One repeated two-lane fixture is not a multi-recording quality benchmark.
+The JSEP placement audit covers acoustic graphs, not the separate native ORT
+LFM3 runtime; its shape-op placement warnings are retained in comparison reports.
+
 ## Contracts
 
 See [CONTRACTS.md](CONTRACTS.md) and [AGENTS.md](AGENTS.md).
