@@ -1,6 +1,6 @@
 {
   "id": "zipenhancer-webgpu-2026-10-09-r1",
-  "sha256": "9ecdca56cb98e7adfaf444566ad6ab9db7faba588f598419531d8686f7f990c0",
+  "sha256": "ad4fcbaa646e8f5096744f1415d228ca0712129d46d98fcbd6a99d66343b7a41",
   "checkpointSha256": "b18896915e27a821585584221d0c0820f35e12145315ae3f1e73ccd5a68d195f",
   "sourceGraphSha256": "2f18c8f7ff10a2702d6243ce1230db9e73e6804dd6cd7b20d8e191ee06924016",
   "planSha256": "28a9ece081d3e3bc2dfe1db8ba35d4ddd5cc7e968207e8556b383cc1c1b396c8",
@@ -32,15 +32,15 @@
     "@nominy/babel-ort-webgpu/build/private-source.mjs": "6db40c2582a277bb82ef9579fa0a170f97af17e7bf16e27bcad88cafbee5e29d",
     "@nominy/babel-ort-webgpu/package.json": "7418a7d8a8b4abda6df117999b6ebebfd978e6fffbd3e11a8eb0cca6a918c282",
     "@nominy/babel-ort-webgpu/src/kernels.ts": "63fba579b46ebd138f87e00fb53617bc418da4dbec846dcd22a80aa869645499",
-    "@nominy/babel-ort-webgpu/src/local-gpu-placement.ts": "b904e70857e80f80d32cc729dcff5702159c9bfeedcfc5d7ddae32c589350c7d",
+    "@nominy/babel-ort-webgpu/src/local-gpu-placement.ts": "60f92f90781ab1a5a2380c07c61085c75a07ac24533c366ed4b81bf453afe20a",
     "@nominy/babel-ort-webgpu/src/local-gpu-run-queue.ts": "3f105c97e1cb5be9edfae0bb5df5a69448dfd5230272ad82678baa812bca3fa6",
     "@nominy/babel-ort-webgpu/src/profiling.ts": "9c39088be6e54d2873f54ed8e9bf91d96cc6a44f72fb3adcea2196795812919d",
     "@nominy/babel-ort-webgpu/src/runtime.ts": "92fefd8eb660c06676b93a22e1ea47e7b320d56b8d7d0dd324349d0c3b0132bd",
     "@nominy/babel-ort-webgpu/src/webgpu-binary-address.ts": "465780790135dc4d5b24a0493515fb8c275c2296e9be80de953d3300808b6c1e",
-    "@nominy/babel-ort-webgpu/src/webgpu-fp32-accumulation.ts": "a44a03a068db4a04b637b79deb6c7e25bfa058ab3049f45164ae8ff151b98457",
+    "@nominy/babel-ort-webgpu/src/webgpu-fp32-accumulation.ts": "eb7c32c91e95d69b1d090d3be317018fc993907d26f25e265cde89d80ff3b8e0",
     "@nominy/babel-zipenhancer/build/zip-webgpu-artifact.mjs": "f3ba558751f65e38693d49fd2a4b447c30548c6ab321e60fa3e92ebaf0ff2139",
     "@nominy/babel-zipenhancer/package.json": "673cc8f5ca9cbabe87575618ea554067b590b34270291ac2c2380a7dd718f1ae",
-    "@nominy/babel-zipenhancer/src/pipeline.ts": "b98186fcbfca6fcfee78d287cf9f17af4bff039fe5b1484ee17fedac0abef44c",
+    "@nominy/babel-zipenhancer/src/pipeline.ts": "6b711203674e50d2369b9e38fd6a98e3a6f7dfdd70b6d9668ae9d1e070ac6b04",
     "@nominy/babel-zipenhancer/src/validation.ts": "db5996ebd40cc7bd45c56e699fa8310750ab85b4dcd0f02cf0853916e27aa3c9",
     "@nominy/babel-zipenhancer/src/zipenhancer-webgpu-attention.ts": "050d4e8469da1c564b955fbccd2e344635c4f941dd254b329635281c878f24bb",
     "@nominy/babel-zipenhancer/src/zipenhancer-webgpu-backend.mjs": "5bea939ff105050b76ffeac54cfc76e8c2d094673285c1e1df249712a9c92e1f",
@@ -48,7 +48,7 @@
     "@nominy/babel-zipenhancer/src/zipenhancer-webgpu-specialize.mjs": "7e9eea95ec17c52687b3c4903e37b83d17aa13fed3ce461a9cc7784a06d58237",
     "@nominy/babel-zipenhancer/src/zipenhancer-webgpu-swoosh.ts": "3494528fcaaac4a8de3678dabef7df904f9ee26edfe31a8dc99919048358c061",
     "@nominy/babel-zipenhancer/src/zipenhancer-webgpu-types.ts": "233d68c32a4c023ef1e059bf5977647ca745eea34b6986226c6940e1996a5b33",
-    "@nominy/babel-zipenhancer/src/zipenhancer-webgpu.ts": "309c4eba8082311f52372651b292b06fd5358d7ef0cccf0b81d5b20087568d95",
+    "@nominy/babel-zipenhancer/src/zipenhancer-webgpu.ts": "440cf18c5fe09a9c23247447c9153c021da7e54e40ae46fae681827fc7ba6d4f",
     "@nominy/babel-zipenhancer/tools/export-zipenhancer-webgpu.py": "57ed701c4860f393bba938ee292a82459308757e99b956cd4bdf186d8b8e7e88"
   }
 }
