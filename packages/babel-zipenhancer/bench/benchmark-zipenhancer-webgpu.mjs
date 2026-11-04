@@ -77,7 +77,6 @@ try {
     build({ ...common, ...ort, alias, entryPoints: [path.join(root, 'bench/zip-webgpu-benchmark-browser.ts')] }),
     build({ ...common, entryPoints: [path.join(root, 'bench/dsp-worker.ts')] })
   ]);
-  await writeFile(path.join(out, 'benchmark-bundle.js'), main.outputFiles[0].contents);
   const artifactStore = createProfileArtifactStore(out);
   server = createServer(async (request, response) => {
     response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; frame-src 'none'");
@@ -143,6 +142,7 @@ try {
   const identity = digest(JSON.stringify(binding)), bindingPath = path.join(out, 'binding.json');
   if (existsSync(bindingPath) && JSON.parse(await readFile(bindingPath, 'utf8')).identity !== identity) throw new Error('Benchmark inputs changed; use a new run directory');
   atomic('binding.json', { identity, ...binding });
+  await writeFile(path.join(out, 'benchmark-bundle.js'), main.outputFiles[0].contents);
   const completedRuns = [];
   for (let run = 0; run < runs; run++) {
     const receipt = path.join(out, `run-${run}.json`);
