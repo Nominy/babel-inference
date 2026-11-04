@@ -10,5 +10,7 @@ This repo has no rules of its own yet. Its packages implement behaviour that con
 ### Gold (`drafting/gold-drafting-extension/CONTRACTS.md`)
 - **C-LEASE-1 — A render-only lease works whatever the volunteer already cached.** Record hydration and rendering (`@nominy/babel-inference-core/e2e-record`: `hydrateE2ETiming`, `renderTimingRows`) restore a leased record in place of a different cached one.
   Guarded by Gold `tests/local-model-runtime-llm.test.ts` — `contract C-LEASE-1: a render-only lease replaces a different cached draft text of its task instead of failing`.
+  Cache ownership/replacement now lives in `@nominy/babel-inference-runtime/runtime`;
+  core supplies record validation and rendering. The rule and its guarding assertions are unchanged.
 
 A change here that breaks a consumer contract test is a defect here, not in the consumer test.

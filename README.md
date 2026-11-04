@@ -128,6 +128,29 @@ files retained under `incomplete/`; the first fresh pass after resume is labeled
 checks are separate from timed passes. Use the repository's `bench/supervise.mjs`
 to retain raw process output and unexpected exit evidence.
 
+### `@nominy/babel-inference-runtime`
+
+`/runtime` exports `createInferenceRuntime(dependencies)`. `/host` defines the
+injected model-store, release/provenance, WASM-location and worker-factory
+contracts. `/types` contains diagnostics/results without importing GPU execution.
+
+An instance owns model sessions/resources, its serialized pipeline, two timing
+tasks, two draft-text tasks and the latest retained encoder state. It exposes
+`transcribe`, `generateTiming`, `generateDraftText`, `resolveDraftTextMode`,
+`isTimingCurrent`, `isDraftTextCurrent`, `renderSegment`, `renderDraft` and `dispose`.
+Task IDs are explicit. Timing/draft calls accept a lazy track source so a cached
+encoder result does not unnecessarily prepare or reload audio.
+
+Create one instance per host realm. Gold's `src/core/inference-host.ts` composes
+it once for the offscreen host and volunteer; private/Studio browser realms use
+the same implementation with their own instance. The shared ORT queue remains
+common to acoustic and enhancement dispatches. `dispose()` rejects new work,
+drains admitted inference, metadata and rendering operations, then releases owned sessions/frontend/cache state;
+it does not destroy a backend GPU device potentially shared with another owner.
+
+No Chrome, extension-settings or editor DTO import belongs in this package.
+Model installation and its existing validation policy remain host responsibilities.
+
 ## Real-model integration benchmark
 
 `bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native

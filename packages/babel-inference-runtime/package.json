@@ -1,0 +1,23 @@
+{
+  "name": "@nominy/babel-inference-runtime",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "Instance-owned acoustic and drafting inference with injected model storage and host resources",
+  "license": "Apache-2.0",
+  "exports": {
+    "./runtime": { "types": "./src/runtime.ts", "default": "./src/runtime.ts" },
+    "./types": { "types": "./src/types.ts", "default": "./src/types.ts" },
+    "./host": { "types": "./src/host.ts", "default": "./src/host.ts" }
+  },
+  "dependencies": {
+    "@nominy/babel-inference-core": "0.1.0-alpha.0",
+    "@nominy/babel-ort-webgpu": "0.1.0-alpha.0",
+    "@nominy/babel-lfm3": "0.1.0-alpha.0"
+  },
+  "devDependencies": { "@webgpu/types": "0.1.74" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts"
+  }
+}
