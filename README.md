@@ -164,6 +164,17 @@ chains use one FP32 dispatch with scalar or channel-broadcast slopes. Both
 passes reject externally used intermediates and preserve ordered source coverage;
 their real-GPU smokes cover tails, broadcasts, storage reuse and IEEE edge cases.
 
+Real-GPU regression entries live in package `test/` directories:
+`packages/babel-lfm3/test/gpu-greedy.browser.ts`,
+`packages/babel-ort-webgpu/test/bind-group-cache.browser.mjs`, and ZipEnhancer's
+`normalization.browser.ts`, `linear.browser.mjs`, and `prelu.browser.ts`.
+They compare actual readbacks, including alias/tail/IEEE edge cases, and expose
+per-case progress callbacks. Bundle the Zip/JSEP entries with
+`createOrtJsepBuildOptions()` and invoke their exported smoke functions from a
+loopback browser page under the observable psmux runner. The LFM entry takes an
+existing hardware GPUDevice; the other entries own and dispose their backend.
+These browser checks are separate from the Node-only `npm test` suites.
+
 ### `@nominy/babel-inference-runtime`
 
 `/runtime` exports `createInferenceRuntime(dependencies)`. `/host` defines the

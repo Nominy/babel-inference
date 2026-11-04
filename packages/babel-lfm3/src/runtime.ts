@@ -120,7 +120,6 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
         const rows = chunk.audioEnd - chunk.audioStart;
         logits = await run(feeds, prompt.slice(chunk.start, chunk.end), chunk.start,
           audioFeatures.slice(chunk.audioStart * LFM3_HIDDEN_SIZE, chunk.audioEnd * LFM3_HIDDEN_SIZE), rows,
-          // Keep intermediate-prefill downloads unchanged for this candidate.
           Boolean(onLogits) || chunk !== chunks[chunks.length - 1]);
       }
       const prefillMs = performance.now() - prefillStart, decodeStart = performance.now();
