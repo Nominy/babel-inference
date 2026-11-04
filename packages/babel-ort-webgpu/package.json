@@ -1,0 +1,51 @@
+{
+  "name": "@nominy/babel-ort-webgpu",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./build": "./build/ort-jsep-options.mjs",
+    "./identity": "./build/ort-runtime-identity.mjs",
+    "./assets": "./build/assets.mjs",
+    "./transforms": "./build/ort-kernel-transforms.mjs",
+    "./private-source": "./build/private-source.mjs",
+    "./profiling": {
+      "types": "./src/profiling.ts",
+      "default": "./src/profiling.ts"
+    },
+    "./kernels": {
+      "types": "./src/kernels.ts",
+      "default": "./src/kernels.ts"
+    },
+    "./placement": {
+      "types": "./src/local-gpu-placement.ts",
+      "default": "./src/local-gpu-placement.ts"
+    },
+    "./queue": {
+      "types": "./src/local-gpu-run-queue.ts",
+      "default": "./src/local-gpu-run-queue.ts"
+    },
+    "./runtime": {
+      "types": "./src/runtime.ts",
+      "default": "./src/runtime.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts",
+    "stress": "node scripts/test-webgpu-kernel-stress.mjs",
+    "test:webgpu-normalization": "node scripts/test-webgpu-normalization.mjs"
+  },
+  "bin": {
+    "babel-ort-kernel-stress": "./scripts/test-webgpu-kernel-stress.mjs",
+    "babel-ort-normalization": "./scripts/test-webgpu-normalization.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.29.0",
+    "@webgpu/types": "0.1.74"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10",
+    "playwright": "1.63.0"
+  }
+}

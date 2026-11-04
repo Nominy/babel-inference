@@ -14,7 +14,7 @@ for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{fs.writ
 child.once('error',error=>event('spawn-failed',{message:error.message}));
 child.once('exit',(code,signal)=>{
  let latest;try{latest=JSON.parse(fs.readFileSync(path.join(out,'status.json'),'utf8'));}catch{}
- if(!latest||!['completed','failed','stopped'].includes(latest.status??latest.state)||Date.parse(latest.heartbeat??latest.lastActivity??0)<Date.parse(start)){
+ if(!latest||!['completed','failed','stopped'].includes(latest.status??latest.state??latest.phase)||Date.parse(latest.heartbeat??latest.lastActivity??latest.at??0)<Date.parse(start)){
   atomic('status.json',{...latest,status:'failed',heartbeat:new Date().toISOString(),exitCode:code,signal,reason:'Workload exited without a current terminal receipt; see process.log and supervisor-events.jsonl'});
  }
  event(code===0?'completed':code===75?'stopped':'failed',{exitCode:code,signal});fs.closeSync(log);process.exitCode=code??1;

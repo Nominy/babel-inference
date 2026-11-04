@@ -1,0 +1,1022 @@
+[
+  {
+    "id": "float32-1",
+    "dtype": "float32",
+    "shape": [
+      18,
+      1
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "53847723df9c1bbb8338e861e217382a7e94491a391d94872b6f5499951a0900",
+      ".bin": "29c4e541701c15197050958be6b6735e6c344c67d34fd61fad6da51ce5cd709d",
+      "-expected.bin": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+    }
+  },
+  {
+    "id": "float16-1",
+    "dtype": "float16",
+    "shape": [
+      18,
+      1
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "a393a16e4027f6f3c9f489eaf1c7d9fe61b97613f7a344dfa8576dace004fbb8",
+      ".bin": "e29203a5cd8b46b9dcf9ec85f6da61168e178fe52dd307571befed48c0121cc9",
+      "-expected.bin": "6db65fd59fd356f6729140571b5bcd6bb3b83492a16e1bf0a3884442fc3c8a0e"
+    }
+  },
+  {
+    "id": "float32-3",
+    "dtype": "float32",
+    "shape": [
+      18,
+      3
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "351a978695a52c064aee5a135599826b0da490c3a7eab2c6d1b4d206b98db0a0",
+      ".bin": "89459b03144bfbcbba8cbbc7ea64a27329856ce2f8dcd20ff163d448991ce794",
+      "-expected.bin": "62c94a272df76748c44fa57ad9a91e47dfdaa794cb8103f57639cdc2ab0c302f"
+    }
+  },
+  {
+    "id": "float16-3",
+    "dtype": "float16",
+    "shape": [
+      18,
+      3
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "b090e3d74f958790dbbfb35b7825e5aa1d20e7f364b69c41d08a7ac38229f7b9",
+      ".bin": "e3adbba57b331873a9f190f441bd0e5687124107f417fc0962faa597dd3f3766",
+      "-expected.bin": "dfcfc2dac08efe885da99a58de2364a6c044f1032189aa1e515b71649795daa1"
+    }
+  },
+  {
+    "id": "float32-6",
+    "dtype": "float32",
+    "shape": [
+      18,
+      6
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "ddadb4afeee7ffefc9798edb858c1a16cdf5e7290fd11e9f11d9884a4ae4e727",
+      ".bin": "184748c1ebe6540d34bcb88fdae765fb8f17d84406bd64d7b0f14fb396d17631",
+      "-expected.bin": "b05ce6ad41f6a10f19be7b2c42855e2725a3afac1d54fabbdbc3329d26b2a2e0"
+    }
+  },
+  {
+    "id": "float16-6",
+    "dtype": "float16",
+    "shape": [
+      18,
+      6
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "01eb3069c472d68136218da39be06c39018f40430ac30d6b19e96d491fc3b565",
+      ".bin": "9af582bc86c775e9a6ea49d157925aea1858c090cdf3664ab6b95688e3c0c4c6",
+      "-expected.bin": "b466c372022af68cc4c856450944bc6137e1bbd51d60dcb78f3cf5047a45b93d"
+    }
+  },
+  {
+    "id": "float32-64",
+    "dtype": "float32",
+    "shape": [
+      18,
+      64
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "4d9cef5f53a44845f2937d17a35a5566f68a8ac9c1ac2af09cb97d45da581057",
+      ".bin": "8226a0057d3f2407bbb8eb7401b58a3350ceee92bd3695dc3a9946c01ee8c21b",
+      "-expected.bin": "e1177a38dfe6e3d26667e1c213c7e2d0c21bbf528d803359b7dcab86d42f2e71"
+    }
+  },
+  {
+    "id": "float16-64",
+    "dtype": "float16",
+    "shape": [
+      18,
+      64
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "a20305990d8906172fa0e3750c49e8d47d3845fd27e791ed172970ecd9cf1928",
+      ".bin": "74459296028a60f0493463e714d147273319b038bc20e7ccdbfd1d36440c5b74",
+      "-expected.bin": "3cf9e2cd7374c2bbc6b51ed46406e6b492a12beb4e28a61dae2964cd54cbb0d5"
+    }
+  },
+  {
+    "id": "float32-256",
+    "dtype": "float32",
+    "shape": [
+      18,
+      256
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "b1f03b0fa21d0e800ea8d016f36998cab3203852b95bfc649c0627795c752b46",
+      ".bin": "5b09cec7652545d8603ce6c8861c7950ad721357be6685ffadedb0f4355c0db3",
+      "-expected.bin": "f65a6bf20b63661c7bfd4a550384e1d63ccc23d072c402b01615cf1e786d80e1"
+    }
+  },
+  {
+    "id": "float16-256",
+    "dtype": "float16",
+    "shape": [
+      18,
+      256
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "7fb0024fbd04cbf947bc8d48a3a518810398d520a7431bf0b8b8fd783deb8bc5",
+      ".bin": "deedb0ee90a1c22bd2fc7f39b719181857b4fa04453fd348a8c65a76c84ac879",
+      "-expected.bin": "382a08ea9d2cee271d272b2c31bbb182b0d88b25f32c9acbd8c5b0e9a88a62a4"
+    }
+  },
+  {
+    "id": "float32-768",
+    "dtype": "float32",
+    "shape": [
+      18,
+      768
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010000000474974513
+      },
+      {
+        "kind": "constant",
+        "value": 1.0099999904632568
+      },
+      {
+        "kind": "constant",
+        "value": 3.009999990463257
+      },
+      {
+        "kind": "constant",
+        "value": 10.010000228881836
+      },
+      {
+        "kind": "constant",
+        "value": 30.030000686645508
+      },
+      {
+        "kind": "constant",
+        "value": 100.0999984741211
+      },
+      {
+        "kind": "constant",
+        "value": 300.29998779296875
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0999755859375
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "16d68d3a4e4f0d4bad42ec3c6bbb8652edebb4c8760acbfdfa87e01632809569",
+      ".bin": "86bd9471f609dd3a565619fea5885c882ed2c05efa0fab9762cc0bb3b36d5823",
+      "-expected.bin": "dae94d8b1c2582eff4f9c860a84fcfde7810297f941dcb229e67cea1fca72124"
+    }
+  },
+  {
+    "id": "float16-768",
+    "dtype": "float16",
+    "shape": [
+      18,
+      768
+    ],
+    "labels": [
+      {
+        "kind": "constant",
+        "value": 0.0
+      },
+      {
+        "kind": "constant",
+        "value": 0.0010004043579101562
+      },
+      {
+        "kind": "constant",
+        "value": 1.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 3.009765625
+      },
+      {
+        "kind": "constant",
+        "value": 10.0078125
+      },
+      {
+        "kind": "constant",
+        "value": 30.03125
+      },
+      {
+        "kind": "constant",
+        "value": 100.125
+      },
+      {
+        "kind": "constant",
+        "value": 300.25
+      },
+      {
+        "kind": "constant",
+        "value": 1000.0
+      },
+      {
+        "kind": "constant",
+        "value": 10000.0
+      },
+      {
+        "kind": "constant",
+        "value": 60000.0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 0
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10
+      },
+      {
+        "kind": "low-variance",
+        "offset": 100
+      },
+      {
+        "kind": "low-variance",
+        "offset": 1000
+      },
+      {
+        "kind": "low-variance",
+        "offset": 10000
+      },
+      {
+        "kind": "large-near-constant"
+      },
+      {
+        "kind": "ordinary"
+      }
+    ],
+    "files": {
+      ".onnx": "b6d86d5f211b8cadffa5c0cb3a6de4198c74648ef9e14b1899f45d1131edbaa5",
+      ".bin": "82ffe50369032e40c47d452073b013d11b23c6be942c97703c04191dfefcc0fe",
+      "-expected.bin": "7c572d09c5b0808f2d8ad659aff05cf1257a05c8872b742ca548bdb76440ed78"
+    }
+  }
+]

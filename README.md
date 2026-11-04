@@ -40,6 +40,40 @@ npm run fuzz:record --workspace @nominy/babel-inference-core -- --seed 1 --cases
 
 `<run dir>/status.json` is the live state, `events.jsonl` the event log; create `<run dir>/STOP` to stop after the current case; rerunning the same command resumes.
 
+### `@nominy/babel-ort-webgpu`
+
+Owns the pinned ONNX Runtime 1.29 JSEP backend, its matching loader/WASM pair,
+source-hash guards and shader transforms. It does not own the separate native
+ORT 1.30 decoder runtime.
+
+| Subpath | Contents |
+|---|---|
+| `/build` | Esbuild source alias and guarded JSEP transforms; optional private profiling. |
+| `/identity`, `/assets` | Verified backend-byte inventory and package-relative runtime assets. |
+| `/runtime` | The 1.29 runtime implementation; do not import it for types-only/UI consumers. |
+| `/kernels`, `/transforms` | FP32 accumulation, binary addressing and guarded vendor-source transformations. |
+| `/placement`, `/queue` | Neural dispatch audit and shared GPU admission across acoustic/Zip work. |
+| `/profiling`, `/private-source` | Structural profiler types and build-time resolution of pinned JSEP internals. |
+
+Kernel optimization lives in `packages/babel-ort-webgpu/src/webgpu-*.ts` and
+`build/ort-kernel-transforms.mjs`. From this workspace, inside an observable
+detached psmux session with `PSMUX_SESSION_NAME` set:
+
+```sh
+npm run stress --workspace @nominy/babel-ort-webgpu -- --out /absolute/run-directory --seed 1 --cases 256 --families layernorm,matmul,gemm,conv,binary,connector,naive
+npm run test:webgpu-normalization --workspace @nominy/babel-ort-webgpu -- --out /absolute/normalization-run-directory
+```
+
+The stress tool generates actual ONNX operators and compares GPU results with
+float64 references. Its default is 2,000 cases; `--bench N` records per-dispatch
+GPU timing. The broader `matmulnbits` family includes known unsupported fp16
+cases outside the shipped acoustic allowlist; do not represent their exclusion
+as universal kernel coverage. Normalization runs its checked-in float16/float32
+fixtures directly against this package, without an extension/backend bundle.
+Both tools persist per-case receipts, input bindings, events and terminal status.
+`STOP` drains the current case; rerunning the identical command resumes receipts.
+Use `bench/supervise.mjs` to retain raw stdout/stderr and unexpected child exits.
+
 ## Real-model integration benchmark
 
 `bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native
@@ -77,6 +111,8 @@ model files beyond the model installer's existing checks.
 `node bench/compare.mjs BASELINE_RUN CANDIDATE_RUN` compares complete drafted rows,
 tokens, learned segments and CTC/LLM chunk data across three cold/warm rounds.
 Generated row IDs and build/cache provenance are not semantic comparison fields.
+Tracks are matched by lane identity because capture arrival order can vary;
+final drafted-row order and every within-lane timing/text value remain exact.
 One repeated two-lane fixture is not a multi-recording quality benchmark.
 The JSEP placement audit covers acoustic graphs, not the separate native ORT
 LFM3 runtime; its shape-op placement warnings are retained in comparison reports.
