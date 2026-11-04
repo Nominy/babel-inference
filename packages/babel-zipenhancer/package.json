@@ -1,0 +1,57 @@
+{
+  "name": "@nominy/babel-zipenhancer",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "description": "Static ZipEnhancer WebGPU engine and injected audio pipeline",
+  "exports": {
+    "./descriptor": "./src/audio-enhancement-webgpu-model.json",
+    "./source-descriptor": "./src/audio-enhancement-model.json",
+    "./validation": "./src/validation.ts",
+    "./assets": {
+      "types": "./build/zip-webgpu-artifact.d.mts",
+      "default": "./build/zip-webgpu-artifact.mjs"
+    },
+    "./runtime": {
+      "types": "./src/zipenhancer-webgpu.ts",
+      "default": "./src/zipenhancer-webgpu.ts"
+    },
+    "./plan": {
+      "types": "./src/zipenhancer-webgpu-plan.ts",
+      "default": "./src/zipenhancer-webgpu-plan.ts"
+    },
+    "./types": {
+      "types": "./src/zipenhancer-webgpu-types.ts",
+      "default": "./src/zipenhancer-webgpu-types.ts"
+    },
+    "./attention": {
+      "types": "./src/zipenhancer-webgpu-attention.ts",
+      "default": "./src/zipenhancer-webgpu-attention.ts"
+    },
+    "./swoosh": {
+      "types": "./src/zipenhancer-webgpu-swoosh.ts",
+      "default": "./src/zipenhancer-webgpu-swoosh.ts"
+    },
+    "./pipeline": {
+      "types": "./src/pipeline.ts",
+      "default": "./src/pipeline.ts"
+    },
+    "./specialize": {
+      "types": "./src/zipenhancer-webgpu-specialize.d.mts",
+      "default": "./src/zipenhancer-webgpu-specialize.mjs"
+    }
+  },
+  "dependencies": {
+    "@nominy/babel-inference-core": "0.1.0-alpha.0",
+    "@nominy/babel-ort-webgpu": "0.1.0-alpha.0"
+  },
+  "devDependencies": {
+    "@webgpu/types": "0.1.74",
+    "esbuild": "^0.25.10",
+    "playwright": "1.63.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts"
+  }
+}

@@ -94,6 +94,40 @@ checkpoints and token progress. Supply the model/assets directories, private
 Python environments and reference-source directory explicitly on other machines;
 model weights and private recordings are not part of this package.
 
+### `@nominy/babel-zipenhancer`
+
+Owns the static WebGPU engine, attention/Swoosh kernels, specialization, audio
+pipeline, FP32 model plan/weights/source ONNX and their licenses. Gold retains
+Chrome worker URLs, local/swarm selection and its one-pair cache policy.
+
+| Subpath | Contents |
+|---|---|
+| `/runtime`, `/plan`, `/types` | `createZipWebGpuEngine`, static graph types and GPU diagnostics. |
+| `/pipeline` | Audio enhancement with a caller-supplied worker factory or batch-owned client. |
+| `/attention`, `/swoosh`, `/specialize` | Custom kernels and fixed-shape shader specialization. |
+| `/descriptor`, `/validation`, `/assets` | Model metadata, runtime FP32 admission and package-owned build assets. |
+
+Native exporters/optimization helpers are in `packages/babel-zipenhancer/tools`;
+browser profiling and benchmarks are in its `bench` directory. Python reference
+environments/checkpoints and private recordings are external, explicitly supplied
+inputs. The primary browser model remains full FP32.
+
+`bench/benchmark-zipenhancer-webgpu.mjs` requires a named detached psmux session,
+`--plan`, `--out`, and one `--audio`/`--reference` pair per complete lane.
+`--record-baseline` instead records real engine output without pretending it has
+a quality reference. Optional `--engine-source`/`--pipeline-source` select explicit
+comparison implementations. Use `--runs` for cold/warm passes and `--executable`
+for a known isolated Chromium binary.
+
+The benchmark streams window/kernel/transfer progress and writes bound run
+receipts, WAVs, status and events. `STOP` drains the current paired-audio pass;
+each pass and numerical check has a five-minute watchdog. Resume the identical
+command to validate/reuse completed passes. A partial pass restarts, with partial
+files retained under `incomplete/`; the first fresh pass after resume is labeled
+`cold-after-resume`, not falsely reported as warm. Silent/quiet-window numerical
+checks are separate from timed passes. Use the repository's `bench/supervise.mjs`
+to retain raw process output and unexpected exit evidence.
+
 ## Real-model integration benchmark
 
 `bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native

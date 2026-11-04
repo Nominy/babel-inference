@@ -2,3 +2,5 @@ node_modules/
 *.tgz
 packages/*/.npm-cache/
 bench/runs/
+__pycache__/
+*.pyc

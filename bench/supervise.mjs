@@ -10,9 +10,12 @@ function atomic(name,value){const target=path.join(out,name),temp=target+'.super
 function event(type,extra={}){const value={at:new Date().toISOString(),type,startedAt:start,...extra};fs.appendFileSync(path.join(out,'supervisor-events.jsonl'),JSON.stringify(value)+'\n');atomic('supervisor-status.json',value);console.log(JSON.stringify(value));}
 const child=spawn(process.execPath,[script,...args],{stdio:['ignore','pipe','pipe'],env:process.env,windowsHide:true});
 event('running',{pid:child.pid});
-for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{fs.writeSync(log,chunk);process.stdout.write(chunk);});
+let lastOutputAt=null;
+const heartbeat=setInterval(()=>event('running',{pid:child.pid,heartbeat:true,lastOutputAt,elapsedSeconds:(Date.now()-Date.parse(start))/1000}),5000);
+for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{lastOutputAt=new Date().toISOString();fs.writeSync(log,chunk);process.stdout.write(chunk);});
 child.once('error',error=>event('spawn-failed',{message:error.message}));
-child.once('exit',(code,signal)=>{
+child.once('close',(code,signal)=>{
+ clearInterval(heartbeat);
  let latest;try{latest=JSON.parse(fs.readFileSync(path.join(out,'status.json'),'utf8'));}catch{}
  if(!latest||!['completed','failed','stopped'].includes(latest.status??latest.state??latest.phase)||Date.parse(latest.heartbeat??latest.lastActivity??latest.at??0)<Date.parse(start)){
   atomic('status.json',{...latest,status:'failed',heartbeat:new Date().toISOString(),exitCode:code,signal,reason:'Workload exited without a current terminal receipt; see process.log and supervisor-events.jsonl'});
