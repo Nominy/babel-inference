@@ -155,6 +155,13 @@ An in-place final stage binds the reused activation only once and reads the save
 anchor, avoiding cross-thread overwrite races. FP32 reduction order changes are
 admitted only through numerical parity and the frozen waveform-error gates.
 
+Constant column-bias additions can use the pinned packed MatMul epilogue, with
+the original batched-vector reshape and tile geometry. Fusion refuses a final
+buffer that overlaps any matrix input. Eligible PReLU compare/multiply/select
+chains use one FP32 dispatch with scalar or channel-broadcast slopes. Both
+passes reject externally used intermediates and preserve ordered source coverage;
+their real-GPU smokes cover tails, broadcasts, storage reuse and IEEE edge cases.
+
 ### `@nominy/babel-inference-runtime`
 
 `/runtime` exports `createInferenceRuntime(dependencies)`. `/host` defines the

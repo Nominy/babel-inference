@@ -5,6 +5,10 @@ import { zipSwoosh } from './zipenhancer-webgpu-swoosh';
 import type { ZipSwooshAttributes } from './zipenhancer-webgpu-swoosh';
 import { zipNormalization } from './zipenhancer-webgpu-normalization';
 import { createZipNormalizationFusions } from './zipenhancer-webgpu-fusions';
+import { zipLinear } from './zipenhancer-webgpu-linear';
+import { createZipLinearFusions } from './zipenhancer-webgpu-linear-fusions';
+import { zipPrelu } from './zipenhancer-webgpu-prelu';
+import { createZipPreluFusions } from './zipenhancer-webgpu-prelu-fusions';
 import { specializeProgram } from './zipenhancer-webgpu-specialize.mjs';
 import type { ZipGpuNode, ZipGpuTensor, ZipWebGpuPlan } from './zipenhancer-webgpu-plan';
 import type { ComputeContextLike, ComputeMappingLike, ProgramInfoLike, TensorViewLike, ZipGpuProfileEvent } from './zipenhancer-webgpu-types';
@@ -444,6 +448,8 @@ export async function createZipWebGpuEngine(
   const validated = validatePlan(plan, weights);
   // Validate original provenance and storage lifetimes before deriving a fused execution schedule.
   validated.computeNodes = createZipNormalizationFusions(plan, weights);
+  validated.computeNodes = createZipLinearFusions(plan, validated.computeNodes);
+  validated.computeNodes = createZipPreluFusions(plan, weights, validated.computeNodes);
   const hasNormalization = validated.computeNodes.some(node => node.op === 'ZipNormalization');
   freezePlan(plan);
   requireCondition(navigator.gpu, 'WebGPU is unavailable');
@@ -567,6 +573,8 @@ export async function createZipWebGpuEngine(
     registerOperator('ZipRelativeAttention', attentionEntry);
     registerOperator('ZipSwoosh', swooshEntry);
     registerOperator('ZipNormalization', zipNormalization);
+    registerOperator('ZipLinear', zipLinear);
+    registerOperator('ZipPrelu', zipPrelu);
     for (const node of validated.computeNodes) {
       // Include partially created kernel records in cleanup if its eager parser rejects.
       kernels.push(node.id);
