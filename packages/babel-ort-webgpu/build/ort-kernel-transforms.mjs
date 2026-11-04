@@ -127,6 +127,88 @@ export function transformBinarySource(source, { profile = false, baseline = fals
 export function transformProgramManagerSource(source, { profile = false } = {}) {
   const helper = fileURLToPath(new URL('../src/webgpu-fp32-accumulation.ts', import.meta.url));
   source = `import { promoteFp16Accumulation } from ${JSON.stringify(helper)};\n` + source;
+  // Only the direct Zip backend opts in. Keep the normal dispatch path around this
+  // immutable-resource cache, including capture, timestamps and submission limits.
+  source = replaceOnce(source, '  attributesBound: boolean;', `  attributesBound: boolean;
+  zipBindGroupCache?: {
+    kernels: Map<number, Map<Artifact, {
+      pipeline: GPUComputePipeline;
+      inputLength: number;
+      outputLength: number;
+      entries: GPUBindGroupEntry[];
+      bindGroup: GPUBindGroup;
+    }>>;
+    entries: number;
+    hits: number;
+    created: number;
+  };
+
+  enableZipBindGroupCache(): void {
+    this.zipBindGroupCache = { kernels: new Map(), entries: 0, hits: 0, created: 0 };
+  }
+
+  clearZipBindGroupCache(): void {
+    if (this.zipBindGroupCache) {
+      this.zipBindGroupCache.kernels.clear();
+      this.zipBindGroupCache.entries = 0;
+    }
+    this.zipBindGroupCache = undefined;
+  }`);
+  source = replaceOnce(source, '    const entries = [];', `    const cache = this.zipBindGroupCache;
+    const kernelId = this.backend.currentKernelId;
+    const cacheable = cache !== undefined && uniformBufferBinding === undefined && kernelId !== null;
+    let kernelCache = cacheable ? cache.kernels.get(kernelId) : undefined;
+    let cached = kernelCache?.get(buildArtifact);
+    if (cached && (cached.pipeline !== buildArtifact.computePipeline ||
+        cached.inputLength !== inputs.length || cached.outputLength !== outputs.length)) {
+      cached = undefined;
+    }
+    if (cached) {
+      for (let i = 0; i < inputs.length; i++) {
+        if ((cached.entries[i].resource as GPUBufferBinding).buffer !== inputs[i].buffer) {
+          cached = undefined;
+          break;
+        }
+      }
+    }
+    if (cached) {
+      for (let i = 0; i < outputs.length; i++) {
+        if ((cached.entries[inputs.length + i].resource as GPUBufferBinding).buffer !== outputs[i].buffer) {
+          cached = undefined;
+          break;
+        }
+      }
+    }
+    let bindGroup: GPUBindGroup;
+    if (cached) {
+      bindGroup = cached.bindGroup;
+      cache!.hits++;
+    } else {
+    const entries = [];`);
+  source = replaceOnce(source, '    const bindGroup = device.createBindGroup({', '    bindGroup = device.createBindGroup({');
+  source = replaceOnce(source, `      label: buildArtifact.programInfo.name,
+    });`, `      label: buildArtifact.programInfo.name,
+    });
+    if (cache) cache.created++;
+    if (cacheable) {
+      // One last tuple per kernel/artifact, never a history of temporary buffers.
+      // Bound dynamic artifact/kernel churn too; clearing affects reuse only.
+      if (!kernelCache?.has(buildArtifact) && cache.entries >= 4096) {
+        cache.kernels.clear();
+        cache.entries = 0;
+        kernelCache = undefined;
+      }
+      if (!kernelCache) {
+        kernelCache = new Map();
+        cache.kernels.set(kernelId, kernelCache);
+      }
+      if (!kernelCache.has(buildArtifact)) cache.entries++;
+      kernelCache.set(buildArtifact, {
+        pipeline: buildArtifact.computePipeline, inputLength: inputs.length,
+        outputLength: outputs.length, entries, bindGroup,
+      });
+    }
+    }`);
   source = replaceOnce(source, 'const userCode = programInfo.getShaderSource(shaderHelper);', 'const userCode = promoteFp16Accumulation(programInfo.getShaderSource(shaderHelper));');
   if (profile) {
     source = replaceOnce(source, '    const shaderModule = device.createShaderModule', `    const baselineHelper = createShaderHelper(normalizedDispatchGroupSize, this.backend.device.limits);\n    const baselineUserCode = (programInfo as ProgramInfo & { getBaselineShaderSource?: ProgramInfo['getShaderSource'] }).getBaselineShaderSource?.(baselineHelper);\n    const baselineCode = baselineUserCode === undefined ? code : \`\${enableDirectives.join('\\n')}\\n\${baselineHelper.additionalImplementations}\\n\${promoteFp16Accumulation(baselineUserCode)}\`;\n    const shaderModule = device.createShaderModule`);

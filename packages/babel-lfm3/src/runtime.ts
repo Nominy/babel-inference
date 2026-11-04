@@ -6,6 +6,7 @@ import type * as Ort from './ort-webgpu.mjs';
 import { LFM3_HIDDEN_SIZE, Lfm3Detokenizer, lfm3AudioTokenCount, lfm3GreedyToken, lfm3MaxNewTokens,
   lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask, parseLfm3TextAssets,
   type Lfm3Decoder, type Lfm3DecoderOptions, type Lfm3DecoderSource, type Lfm3GenerateOptions, type Lfm3Generation } from './helpers.js';
+import { Lfm3GpuGreedy } from './gpu-greedy.js';
 
 // Stock/merged decoder cache geometry: past_conv.N fp16 [1, 2048, 7]; past_key_values.N.{key,value} fp16 [1, 4, P, 128].
 const CONV_STATE_SHAPE = [1, LFM3_HIDDEN_SIZE, 7] as const;
@@ -23,7 +24,7 @@ const throwIfAborted = (signal: AbortSignal | undefined) => {
   if (signal?.aborted) throw signal.reason ?? new DOMException('LFM3 generation aborted.', 'AbortError');
 };
 
-/** Loads the text assets and creates the WebGPU decoder session (caches stay on the GPU, only last-position logits are read back). */
+/** Loads the text assets and creates the WebGPU decoder session (caches and greedy selection stay on the GPU). */
 export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3DecoderOptions): Promise<Lfm3Decoder> {
   const assets = parseLfm3TextAssets(JSON.parse(new TextDecoder('utf-8').decode(source.textAssets)));
   const vocabSha256 = await sha256Hex(source.vocab);
@@ -37,8 +38,8 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
   const ort: typeof Ort = await import('./ort-webgpu.mjs');
   ort.env.wasm.wasmPaths = options.wasmPaths;
   ort.env.wasm.numThreads = options.numThreads ?? 1;
-  // Every fetched output stays on the GPU: present caches feed the next run directly; logits ([1, 1, vocab] with
-  // logits_to_keep = 1) are read back once per run. hidden_states is not fetched.
+  // Every fetched output stays on the GPU. Native ORT 1.30 publishes its default device after session creation;
+  // greedy selection uses that same device, never the connector runtime's device. hidden_states is not fetched.
   const session = await ort.InferenceSession.create(new Uint8Array(source.graph), {
     executionProviders: ['webgpu'], graphOptimizationLevel: 'all',
     externalData: source.externalData.map(({ path, data }) => ({ path, data: new Uint8Array(data) })),
@@ -46,22 +47,33 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
   });
   const caches = session.inputNames.filter(name => name.startsWith('past_'));
   const fetches = ['logits', ...caches.map(presentName)];
+  let gpuGreedy!: Lfm3GpuGreedy;
+  let noCodes!: Ort.Tensor;
+  let keepLast!: Ort.Tensor;
   try {
     for (const name of REQUIRED_INPUTS) if (!session.inputNames.includes(name)) throw new Error(`LFM3 decoder graph lacks input ${name}.`);
     for (const name of fetches) {
       if (!session.outputNames.includes(name)) throw new Error(`LFM3 decoder graph lacks output ${name}.`);
     }
+    gpuGreedy = await Lfm3GpuGreedy.create(await ort.env.webgpu.device);
+    noCodes = new ort.Tensor('int64', new BigInt64Array(0), [0, AUDIO_OUT_CODEBOOKS]);
+    keepLast = new ort.Tensor('int64', BigInt64Array.from([1n]), [1]);
   } catch (error) {
-    await session.release();
+    try {
+      gpuGreedy?.dispose();
+      noCodes?.dispose();
+      keepLast?.dispose();
+    } finally {
+      await session.release();
+    }
     throw error;
   }
-  const noCodes = new ort.Tensor('int64', new BigInt64Array(0), [0, AUDIO_OUT_CODEBOOKS]);
-  const keepLast = new ort.Tensor('int64', BigInt64Array.from([1n]), [1]);
   let suppress: Uint8Array | null = null;
   let released = false;
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function run(feeds: Record<string, Ort.Tensor>, tokens: readonly number[], position: number, audio: Float32Array, audioRows: number) {
+  async function run(feeds: Record<string, Ort.Tensor>, tokens: readonly number[], position: number, audio: Float32Array,
+    audioRows: number, download: boolean): Promise<Float32Array | Ort.Tensor> {
     const result = await session.run({
       ...feeds,
       input_ids: new ort.Tensor('int64', BigInt64Array.from(tokens, BigInt), [1, tokens.length]),
@@ -76,6 +88,7 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
       if (previous.location === 'gpu-buffer') previous.dispose();
     }
     const logits = result.logits;
+    if (!download) return logits;
     try {
       return await logits.getData() as Float32Array;
     } finally {
@@ -98,37 +111,56 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
         ? new ort.Tensor('float16', new Uint16Array(CONV_STATE_SHAPE[0] * CONV_STATE_SHAPE[1] * CONV_STATE_SHAPE[2]), [...CONV_STATE_SHAPE])
         : new ort.Tensor('float16', new Uint16Array(0), [1, KV_HEADS, 0, KV_HEAD_DIM]);
     }
+    let logits: Float32Array | Ort.Tensor | null = null;
     try {
       const prefillStart = performance.now();
-      let logits: Float32Array | null = null;
       const chunks = lfm3PrefillChunks(prompt, assets.prompt.audioToken);
       for (const chunk of chunks) {
         throwIfAborted(signal);
         const rows = chunk.audioEnd - chunk.audioStart;
         logits = await run(feeds, prompt.slice(chunk.start, chunk.end), chunk.start,
-          audioFeatures.slice(chunk.audioStart * LFM3_HIDDEN_SIZE, chunk.audioEnd * LFM3_HIDDEN_SIZE), rows);
+          audioFeatures.slice(chunk.audioStart * LFM3_HIDDEN_SIZE, chunk.audioEnd * LFM3_HIDDEN_SIZE), rows,
+          // Keep intermediate-prefill downloads unchanged for this candidate.
+          Boolean(onLogits) || chunk !== chunks[chunks.length - 1]);
       }
       const prefillMs = performance.now() - prefillStart, decodeStart = performance.now();
       const ids: number[] = [];
       let stopId: number | null = null, decodeRuns = 0;
       while (logits) {
-        suppress ??= lfm3SuppressMask(assets.suppressIds, logits.length);
-        if (suppress.length !== logits.length) throw new Error('LFM3 logits width changed between runs.');
-        onLogits?.(logits, ids.length);
-        const token = lfm3GreedyToken(logits, suppress);
+        const width = logits instanceof Float32Array ? logits.length : logits.size;
+        suppress ??= lfm3SuppressMask(assets.suppressIds, width);
+        if (suppress.length !== width) throw new Error('LFM3 logits width changed between runs.');
+        let token: number;
+        if (logits instanceof Float32Array) {
+          onLogits?.(logits, ids.length);
+          token = lfm3GreedyToken(logits, suppress);
+        } else {
+          const tensor = logits;
+          logits = null;
+          try {
+            if (tensor.type !== 'float32') throw new Error('LFM3 GPU greedy selection requires float32 logits.');
+            token = await gpuGreedy.select(tensor.gpuBuffer, suppress);
+          } finally {
+            tensor.dispose();
+          }
+        }
         if (stopIds.has(token)) { stopId = token; break; }
         ids.push(token);
         onToken?.({ id: token, index: ids.length - 1, text: detokenizer.decode(ids) });
         if (ids.length >= maxNewTokens) break;
         throwIfAborted(signal);
-        logits = await run(feeds, [token], prompt.length + ids.length - 1, new Float32Array(0), 0);
+        logits = await run(feeds, [token], prompt.length + ids.length - 1, new Float32Array(0), 0, Boolean(onLogits));
         decodeRuns++;
       }
       return { ids, text: detokenizer.decode(ids).trim(), stoppedBy: stopId === null ? 'length' : 'stop', stopId,
         promptTokens: prompt.length, audioTokens, maxNewTokens,
         timings: { prefillMs, prefillRuns: chunks.length, decodeMs: performance.now() - decodeStart, decodeRuns } };
     } finally {
-      for (const tensor of Object.values(feeds)) if (tensor.location === 'gpu-buffer') tensor.dispose();
+      try {
+        if (logits && !(logits instanceof Float32Array)) logits.dispose();
+      } finally {
+        for (const tensor of Object.values(feeds)) if (tensor.location === 'gpu-buffer') tensor.dispose();
+      }
     }
   }
 
@@ -145,8 +177,14 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
     async release() {
       if (released) return;
       released = true;
-      await tail;
-      await session.release();
+      try {
+        await tail;
+        await session.release();
+      } finally {
+        gpuGreedy.dispose();
+        noCodes.dispose();
+        keepLast.dispose();
+      }
     }
   };
 }

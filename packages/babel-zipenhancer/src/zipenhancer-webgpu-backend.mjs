@@ -20,6 +20,7 @@ export class WebGpuBackend extends JsepWebGpuBackend {
 
   async initialize(env, adapter) {
     await super.initialize(env, adapter);
+    this.programManager.enableZipBindGroupCache();
     const createBuffer = this.device.createBuffer.bind(this.device);
     const track = (buffer) => {
       this.allocatedBufferBytes += buffer.size;
@@ -108,6 +109,7 @@ export class WebGpuBackend extends JsepWebGpuBackend {
 
   dispose() {
     if (this.profileTasks.size) throw new Error('Drain WebGPU timestamp callbacks before disposal');
+    this.programManager?.clearZipBindGroupCache();
     this.queryResolveBuffer?.destroy();
     super.dispose();
     this.programManager?.repo?.clear();

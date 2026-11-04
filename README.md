@@ -98,6 +98,14 @@ checkpoints and token progress. Supply the model/assets directories, private
 Python environments and reference-source directory explicitly on other machines;
 model weights and private recordings are not part of this package.
 
+Greedy token selection reduces the native GPU logits buffer to one token index
+before readback. Integer IEEE-754 comparisons preserve first-index ties,
+suppression, NaNs, signed zero and subnormals. Supplying `onLogits` retains the
+fresh full-array diagnostic path and CPU selection. Decoder-owned reduction
+buffers are released with the serialized decoder; GPU failures propagate.
+`test/gpu-greedy.browser.ts` supplies real-GPU edge parity cases in addition to
+the normal helper tests.
+
 ### `@nominy/babel-zipenhancer`
 
 Owns the static WebGPU engine, attention/Swoosh kernels, specialization, audio
@@ -131,6 +139,12 @@ files retained under `incomplete/`; the first fresh pass after resume is labeled
 `cold-after-resume`, not falsely reported as warm. Silent/quiet-window numerical
 checks are separate from timed passes. Use the repository's `bench/supervise.mjs`
 to retain raw process output and unexpected exit evidence.
+
+The direct Zip backend caches uniform-free bind groups by kernel, artifact,
+pipeline and actual ordered GPUBuffer identities. Each entry retains only the
+last resource tuple, with a 4,096-entry cap and explicit disposal. Uniform-bound
+dispatches take the uncached path. This does not cache inference outputs or
+change dispatches, timestamps, capture settings, validation scopes or audits.
 
 ### `@nominy/babel-inference-runtime`
 
