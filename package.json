@@ -6,7 +6,8 @@
   "type": "module",
   "workspaces": [
     "packages/babel-inference-core",
-    "packages/babel-ort-webgpu"
+    "packages/babel-ort-webgpu",
+    "packages/babel-lfm3"
   ],
   "engines": {
     "node": ">=22.14"

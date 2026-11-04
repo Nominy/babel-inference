@@ -1,0 +1,48 @@
+{
+  "name": "@nominy/babel-lfm3",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "description": "LFM3 decoder helpers and separately pinned ONNX Runtime 1.30 WebGPU runtime",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./helpers": {
+      "types": "./src/helpers.ts",
+      "default": "./src/helpers.ts"
+    },
+    "./runtime": {
+      "types": "./src/runtime.ts",
+      "default": "./src/runtime.ts"
+    },
+    "./ort-webgpu": {
+      "types": "./src/ort-webgpu.d.mts",
+      "default": "./src/ort-webgpu.mjs"
+    },
+    "./assets": {
+      "types": "./src/assets.d.mts",
+      "default": "./src/assets.mjs"
+    },
+    "./identity": {
+      "types": "./src/identity.d.mts",
+      "default": "./src/identity.mjs"
+    }
+  },
+  "files": [
+    "src",
+    "bench"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-concurrency=2 test/*.test.ts",
+    "bench:parity": "node bench/lfm3-parity/run-lfm3-parity.mjs",
+    "bench:dev300": "node bench/lfm3-parity/run-lfm3-dev300.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10",
+    "playwright": "1.63.0"
+  },
+  "dependencies": {
+    "onnxruntime-common-lfm3": "npm:onnxruntime-common@1.30.0",
+    "onnxruntime-web-lfm3": "npm:onnxruntime-web@1.30.0"
+  }
+}

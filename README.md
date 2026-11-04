@@ -74,6 +74,26 @@ Both tools persist per-case receipts, input bindings, events and terminal status
 `STOP` drains the current case; rerunning the identical command resumes receipts.
 Use `bench/supervise.mjs` to retain raw stdout/stderr and unexpected child exits.
 
+### `@nominy/babel-lfm3`
+
+Owns the LFM3 decoder and separately pinned ORT 1.30 native-WebGPU runtime.
+Do not deduplicate it into the patched ORT 1.29 JSEP backend.
+
+| Subpath | Contents |
+|---|---|
+| `/helpers` | Pure asset validation, prompt/token helpers and detokenizer; no ORT evaluation. |
+| `/runtime` | `createLfm3Decoder`, serialized generation, GPU KV/convolution state and disposal. |
+| `/ort-webgpu` | Explicit 1.30 runtime bridge with matching aliased common types. |
+| `/assets`, `/identity` | Node-only loader/WASM paths and prebuilt/runtime-resolution byte inventory. |
+
+Decoder optimization is in `packages/babel-lfm3/src/runtime.ts`; pure token and
+prompt processing is in `src/helpers.ts` in that package. Native/browser parity
+drivers and Python reference tools live under `packages/babel-lfm3/bench/lfm3-parity`.
+The `bench:parity` and `bench:dev300` workspace scripts retain their per-clip
+checkpoints and token progress. Supply the model/assets directories, private
+Python environments and reference-source directory explicitly on other machines;
+model weights and private recordings are not part of this package.
+
 ## Real-model integration benchmark
 
 `bench/gold-e2e-bench.mjs` runs built Gold and Helper artifacts against the native

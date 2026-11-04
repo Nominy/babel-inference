@@ -1,0 +1,260 @@
+// LFM3-Audio text decoder on ONNX Runtime Web 1.30 native WebGPU (npm alias `onnxruntime-web-lfm3`).
+// Greedy transcription with the semantics of the PyTorch reference (train_lfm3_connector.Setup.transcribe):
+// suppressed ids get -inf, argmax (first maximum), stop after any stop id (not part of ids/text), no repetition
+// penalty, max_new_tokens = int(16 + 12 * seconds), text = skip-special decode stripped of surrounding whitespace.
+// The pure helpers (assets, prompt layout, audio token count, prefill chunking, argmax, detokenizer) import no ORT.
+
+export const LFM3_TEXT_ASSETS_SCHEMA = 'babel-lfm3-text-assets-v1';
+/** Row width of audio_features ([N, 2048] float32, one row per `<|audio|>` placeholder). */
+export const LFM3_HIDDEN_SIZE = 2048;
+/** Stock decoder guidance: prefill at most this many tokens per run. */
+export const LFM3_PREFILL_CHUNK_TOKENS = 1024;
+
+export interface Lfm3TextAssets {
+  readonly schema: typeof LFM3_TEXT_ASSETS_SCHEMA;
+  readonly systemPrompt: string;
+  readonly prompt: { readonly prefix: readonly number[]; readonly audioToken: number; readonly suffix: readonly number[] };
+  readonly audioTokens: { readonly sampleRate: number; readonly hop: number; readonly nFft: number; readonly encoderStride: number };
+  readonly suppressIds: readonly number[];
+  readonly stopIds: readonly number[];
+  readonly maxNewTokens: { readonly base: number; readonly perSecond: number };
+  readonly vocab: { readonly file: string; readonly count: number; readonly sha256: string };
+}
+
+type Document = Record<string, unknown>;
+function section(value: unknown, name: string): Document {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`LFM3 text assets: ${name} must be an object.`);
+  return value as Document;
+}
+function tokenIds(value: unknown, name: string): number[] {
+  if (!Array.isArray(value) || !value.every(id => Number.isSafeInteger(id) && id >= 0)) throw new Error(`LFM3 text assets: ${name} must be token ids.`);
+  return [...value as number[]];
+}
+function positive(value: unknown, name: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) <= 0) throw new Error(`LFM3 text assets: ${name} must be a positive integer.`);
+  return value as number;
+}
+function finite(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`LFM3 text assets: ${name} must be a non-negative number.`);
+  return value;
+}
+
+/** Validates lfm3-text.json (built by babel_experiment/scripts/export_lfm3_text_assets.py). */
+export function parseLfm3TextAssets(value: unknown): Lfm3TextAssets {
+  const document = section(value, 'document');
+  if (document.schema !== LFM3_TEXT_ASSETS_SCHEMA) throw new Error(`LFM3 text assets: expected schema ${LFM3_TEXT_ASSETS_SCHEMA}.`);
+  const prompt = section(document.prompt, 'prompt'), audioTokens = section(document.audioTokens, 'audioTokens');
+  const maxNewTokens = section(document.maxNewTokens, 'maxNewTokens'), vocab = section(document.vocab, 'vocab');
+  if (typeof document.systemPrompt !== 'string' || typeof vocab.file !== 'string' ||
+      typeof vocab.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(vocab.sha256)) throw new Error('LFM3 text assets: malformed prompt/vocab metadata.');
+  const audioToken = tokenIds([prompt.audioToken], 'prompt.audioToken')[0];
+  const stopIds = tokenIds(document.stopIds, 'stopIds');
+  if (stopIds.length === 0) throw new Error('LFM3 text assets: stopIds must not be empty.');
+  return Object.freeze({
+    schema: LFM3_TEXT_ASSETS_SCHEMA, systemPrompt: document.systemPrompt,
+    prompt: Object.freeze({ prefix: Object.freeze(tokenIds(prompt.prefix, 'prompt.prefix')), audioToken,
+      suffix: Object.freeze(tokenIds(prompt.suffix, 'prompt.suffix')) }),
+    audioTokens: Object.freeze({ sampleRate: positive(audioTokens.sampleRate, 'audioTokens.sampleRate'), hop: positive(audioTokens.hop, 'audioTokens.hop'),
+      nFft: positive(audioTokens.nFft, 'audioTokens.nFft'), encoderStride: positive(audioTokens.encoderStride, 'audioTokens.encoderStride') }),
+    suppressIds: Object.freeze(tokenIds(document.suppressIds, 'suppressIds')), stopIds: Object.freeze(stopIds),
+    maxNewTokens: Object.freeze({ base: finite(maxNewTokens.base, 'maxNewTokens.base'), perSecond: finite(maxNewTokens.perSecond, 'maxNewTokens.perSecond') }),
+    vocab: Object.freeze({ file: vocab.file, count: positive(vocab.count, 'vocab.count'), sha256: vocab.sha256 })
+  });
+}
+
+/** Bundle file declaring the LFM3 text decoder; its presence makes a bundle an LLM-text bundle. */
+export const LFM3_TEXT_DECODER_PATH = 'e2e/text-decoder.json';
+export const LFM3_TEXT_DECODER_SCHEMA = 'babel-lfm3-text-decoder-v1';
+
+export interface Lfm3TextDecoderDeclaration {
+  /** The bundle's default row-text decoder ('ctc' keeps the e2e-tag CTC + word-LM text unless the user picks LLM). */
+  readonly default: 'llm' | 'ctc';
+  /** Decoder graph precision (fp16, q8f16, ...), reported in model summaries. */
+  readonly precision: string;
+  readonly textAssets: string;
+  readonly vocab: string;
+  readonly graph: string;
+  /** External initializer files: `path` as the graph records it (a file name), `file` the bundle path. */
+  readonly externalData: readonly { readonly path: string; readonly file: string }[];
+  /** Largest decoder initializer in bytes: the single WebGPU buffer/storage binding the adapter must allow. */
+  readonly requiredBufferBytes: number;
+}
+
+/** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData } }`;
+ * every named file must be a bundle file (`files`: manifest paths, already validated as safe). */
+export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
+  const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
+  const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
+  const externalData = Array.isArray(llm.externalData) ? llm.externalData.map(item => section(item, 'externalData item')) : null;
+  if (document.schema !== LFM3_TEXT_DECODER_SCHEMA || (document.default !== 'llm' && document.default !== 'ctc') ||
+      typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
+      !Number.isSafeInteger(llm.requiredBufferBytes) || (llm.requiredBufferBytes as number) <= 0 ||
+      !externalData || externalData.some(item => typeof item.path !== 'string' || !/^[^\\/]+$/.test(item.path) || !bundled(item.file))) {
+    throw new Error(`${LFM3_TEXT_DECODER_PATH} is unsupported or names files missing from the model bundle.`);
+  }
+  return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
+    requiredBufferBytes: llm.requiredBufferBytes as number,
+    externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))) });
+}
+
+/** Number of `<|audio|>` placeholders the HF processor emits for a clip: ceil(frames / stride), where
+ * frames = 1 + (padded - nFft) // hop and padded rounds samples up to whole hops past nFft (minimum nFft). */
+export function lfm3AudioTokenCount(assets: Lfm3TextAssets, samples: number): number {
+  if (!Number.isSafeInteger(samples) || samples < 1) throw new RangeError('LFM3 audio token count needs a positive sample count.');
+  const { hop, nFft, encoderStride } = assets.audioTokens;
+  const padded = samples < nFft ? nFft : samples + (hop - (samples - nFft) % hop) % hop;
+  const frames = 1 + Math.floor((padded - nFft) / hop);
+  return Math.ceil(frames / encoderStride);
+}
+
+/** Prompt ids for N audio rows: prefix + N x audioToken + suffix (literal ASR prompt, generation prompt appended). */
+export function lfm3PromptIds(assets: Lfm3TextAssets, audioTokens: number): number[] {
+  if (!Number.isSafeInteger(audioTokens) || audioTokens < 1) throw new RangeError('LFM3 prompt needs at least one audio token.');
+  const { prefix, audioToken, suffix } = assets.prompt;
+  return [...prefix, ...new Array<number>(audioTokens).fill(audioToken), ...suffix];
+}
+
+/** PyTorch reference cap: int(base + perSecond * seconds). */
+export function lfm3MaxNewTokens(assets: Lfm3TextAssets, durationSeconds: number): number {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) throw new RangeError('LFM3 duration must be a finite non-negative number of seconds.');
+  return Math.trunc(assets.maxNewTokens.base + assets.maxNewTokens.perSecond * durationSeconds);
+}
+
+export interface Lfm3PrefillChunk {
+  /** Token range [start, end) of the prompt. */
+  readonly start: number;
+  readonly end: number;
+  /** audio_features rows [audioStart, audioEnd) consumed by this chunk's placeholders, in order. */
+  readonly audioStart: number;
+  readonly audioEnd: number;
+}
+
+/** Splits a prompt into prefill runs of at most `maxTokens`, assigning each run exactly the audio rows of its placeholders. */
+export function lfm3PrefillChunks(ids: ArrayLike<number>, audioToken: number, maxTokens = LFM3_PREFILL_CHUNK_TOKENS): Lfm3PrefillChunk[] {
+  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new RangeError('Prefill chunk size must be a positive integer.');
+  const chunks: Lfm3PrefillChunk[] = [];
+  let audio = 0;
+  for (let start = 0; start < ids.length; start += maxTokens) {
+    const end = Math.min(ids.length, start + maxTokens), audioStart = audio;
+    for (let i = start; i < end; i++) if (ids[i] === audioToken) audio++;
+    chunks.push({ start, end, audioStart, audioEnd: audio });
+  }
+  return chunks;
+}
+
+/** Suppression mask over the logits width: 1 = never selected. */
+export function lfm3SuppressMask(suppressIds: readonly number[], width: number): Uint8Array {
+  const mask = new Uint8Array(width);
+  for (const id of suppressIds) if (id < width) mask[id] = 1;
+  return mask;
+}
+
+/** Greedy token: argmax over unsuppressed logits, first maximum on ties; a NaN wins like torch.argmax. */
+export function lfm3GreedyToken(logits: ArrayLike<number>, suppress: Uint8Array): number {
+  let best = -1, bestValue = -Infinity;
+  for (let i = 0; i < logits.length; i++) {
+    if (suppress[i]) continue;
+    const value = logits[i];
+    if (Number.isNaN(value)) return i;
+    if (best < 0 || value > bestValue) { best = i; bestValue = value; }
+  }
+  if (best < 0) throw new Error('LFM3 logits have no selectable token.');
+  return best;
+}
+
+/** lfm3-vocab.bin: u32 LE count, u32 LE offsets[count + 1], concatenated token bytes (special tokens empty). */
+export class Lfm3Detokenizer {
+  readonly count: number;
+  readonly #offsets: Uint32Array;
+  readonly #bytes: Uint8Array;
+  readonly #decoder = new TextDecoder('utf-8');
+
+  constructor(vocab: ArrayBuffer | Uint8Array) {
+    const bytes = vocab instanceof Uint8Array ? vocab : new Uint8Array(vocab);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes.byteLength < 8) throw new Error('LFM3 vocab is truncated.');
+    const count = view.getUint32(0, true), header = 4 * (count + 2);
+    if (count < 1 || header > bytes.byteLength) throw new Error('LFM3 vocab header is malformed.');
+    const offsets = new Uint32Array(count + 1);
+    for (let i = 0; i <= count; i++) {
+      offsets[i] = view.getUint32(4 + 4 * i, true);
+      if (i > 0 && offsets[i] < offsets[i - 1]) throw new Error('LFM3 vocab offsets are not monotonic.');
+    }
+    if (offsets[0] !== 0 || header + offsets[count] !== bytes.byteLength) throw new Error('LFM3 vocab size does not match its offsets.');
+    this.count = count;
+    this.#offsets = offsets;
+    this.#bytes = bytes.subarray(header);
+  }
+
+  /** Raw bytes of one token; ids outside the vocabulary (logits padding) and special tokens are empty. */
+  tokenBytes(id: number): Uint8Array {
+    if (!Number.isSafeInteger(id) || id < 0 || id >= this.count) return this.#bytes.subarray(0, 0);
+    return this.#bytes.subarray(this.#offsets[id], this.#offsets[id + 1]);
+  }
+
+  /** Concatenated token bytes decoded as UTF-8 (malformed sequences become U+FFFD, like errors="replace"). */
+  decode(ids: ArrayLike<number>): string {
+    let length = 0;
+    for (let i = 0; i < ids.length; i++) length += this.tokenBytes(ids[i]).length;
+    const joined = new Uint8Array(length);
+    for (let i = 0, at = 0; i < ids.length; i++) { const piece = this.tokenBytes(ids[i]); joined.set(piece, at); at += piece.length; }
+    return this.#decoder.decode(joined);
+  }
+}
+
+export interface Lfm3DecoderSource {
+  /** Bytes of lfm3-text.json. */
+  readonly textAssets: ArrayBuffer;
+  /** Bytes of lfm3-vocab.bin; checked against the asset's SHA-256. */
+  readonly vocab: ArrayBuffer;
+  /** Decoder graph (.onnx) and its external initializer files (fp16 exports split into several), each registered
+   * under the location the graph records. */
+  readonly graph: ArrayBuffer;
+  readonly externalData: readonly { readonly path: string; readonly data: ArrayBuffer }[];
+}
+
+export interface Lfm3DecoderOptions {
+  /** URL prefix of the ORT 1.30 loader/WASM pair (extension: runtime.getURL('dist/vendor/ort-lfm3/')). */
+  readonly wasmPaths: string;
+  readonly numThreads?: number;
+}
+
+export interface Lfm3Token {
+  readonly id: number;
+  /** 0-based position among generated tokens. */
+  readonly index: number;
+  /** Untrimmed decode of every generated token so far. */
+  readonly text: string;
+}
+
+export interface Lfm3GenerateOptions {
+  readonly signal?: AbortSignal;
+  readonly onToken?: (token: Lfm3Token) => void;
+  /** Diagnostics (parity harness): the raw last-position logits (before suppression) from which generated position
+   * `index` is selected; a fresh array per step that callers may keep but must not modify. */
+  readonly onLogits?: (logits: Float32Array, index: number) => void;
+}
+
+export interface Lfm3Generation {
+  /** Generated ids, excluding a final stop id. */
+  readonly ids: number[];
+  /** Skip-special decode of `ids`, stripped like the PyTorch reference. */
+  readonly text: string;
+  readonly stoppedBy: 'stop' | 'length';
+  readonly stopId: number | null;
+  readonly promptTokens: number;
+  readonly audioTokens: number;
+  readonly maxNewTokens: number;
+  readonly timings: { readonly prefillMs: number; readonly prefillRuns: number; readonly decodeMs: number; readonly decodeRuns: number };
+}
+
+export interface Lfm3Decoder {
+  readonly assets: Lfm3TextAssets;
+  readonly detokenizer: Lfm3Detokenizer;
+  audioTokenCount(samples: number): number;
+  promptIds(audioTokens: number): number[];
+  maxNewTokens(durationSeconds: number): number;
+  /** Greedy transcription of N x 2048 audio embeddings (row-major Float32Array). Calls are serialized. */
+  generate(audioFeatures: Float32Array, durationSeconds: number, options?: Lfm3GenerateOptions): Promise<Lfm3Generation>;
+  release(): Promise<void>;
+}

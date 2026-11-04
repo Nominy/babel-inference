@@ -1,0 +1,66 @@
+{
+  "schema": "babel-lfm3-text-assets-v1",
+  "systemPrompt": "Perform ASR in Russian with Babel transcription markup.",
+  "prompt": {
+    "prefix": [
+      124894,
+      124899,
+      23630,
+      207,
+      116068,
+      11365,
+      58,
+      296,
+      8741,
+      415,
+      378,
+      1848,
+      23155,
+      1987,
+      1056,
+      22,
+      124900,
+      207,
+      124899,
+      5922,
+      207
+    ],
+    "audioToken": 125031,
+    "suffix": [
+      124900,
+      207,
+      124899,
+      63514,
+      207
+    ]
+  },
+  "audioTokens": {
+    "sampleRate": 16000,
+    "hop": 160,
+    "nFft": 400,
+    "encoderStride": 8
+  },
+  "suppressIds": [
+    125031,
+    125032,
+    125015,
+    125012
+  ],
+  "stopIds": [
+    124900,
+    125014
+  ],
+  "maxNewTokens": {
+    "base": 16,
+    "perSecond": 12
+  },
+  "vocab": {
+    "file": "lfm3-vocab.bin",
+    "count": 125033,
+    "sha256": "14e20f4c81f38da0a947759702551b97e7424e33eb90ad7c7e78460acc72f2fb"
+  },
+  "verification": {
+    "promptLengthsChecked": 69,
+    "detokenizerTargetsChecked": 2760
+  }
+}
