@@ -146,6 +146,15 @@ last resource tuple, with a 4,096-entry cap and explicit disposal. Uniform-bound
 dispatches take the uncached path. This does not cache inference outputs or
 change dispatches, timestamps, capture settings, validation scopes or audits.
 
+Eligible FP32 anchored normalization chains are structurally fused into three
+audited GPU stages: mean with saved anchor, centered variance, and affine output.
+The original model plan and storage lifetimes are validated first. Fusion requires
+contiguous matching operations, immutable epsilon/affine parameters, and no
+external use of an intermediate; unsupported chains retain their original schedule.
+An in-place final stage binds the reused activation only once and reads the saved
+anchor, avoiding cross-thread overwrite races. FP32 reduction order changes are
+admitted only through numerical parity and the frozen waveform-error gates.
+
 ### `@nominy/babel-inference-runtime`
 
 `/runtime` exports `createInferenceRuntime(dependencies)`. `/host` defines the

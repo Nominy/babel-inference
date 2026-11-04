@@ -3,6 +3,8 @@ import { zipRelativeAttention } from './zipenhancer-webgpu-attention';
 import type { ZipRelativeAttentionAttributes } from './zipenhancer-webgpu-attention';
 import { zipSwoosh } from './zipenhancer-webgpu-swoosh';
 import type { ZipSwooshAttributes } from './zipenhancer-webgpu-swoosh';
+import { zipNormalization } from './zipenhancer-webgpu-normalization';
+import { createZipNormalizationFusions } from './zipenhancer-webgpu-fusions';
 import { specializeProgram } from './zipenhancer-webgpu-specialize.mjs';
 import type { ZipGpuNode, ZipGpuTensor, ZipWebGpuPlan } from './zipenhancer-webgpu-plan';
 import type { ComputeContextLike, ComputeMappingLike, ProgramInfoLike, TensorViewLike, ZipGpuProfileEvent } from './zipenhancer-webgpu-types';
@@ -440,6 +442,9 @@ export async function createZipWebGpuEngine(
   const plan = structuredClone(inputPlan);
   const weights = new Uint8Array(inputWeights);
   const validated = validatePlan(plan, weights);
+  // Validate original provenance and storage lifetimes before deriving a fused execution schedule.
+  validated.computeNodes = createZipNormalizationFusions(plan, weights);
+  const hasNormalization = validated.computeNodes.some(node => node.op === 'ZipNormalization');
   freezePlan(plan);
   requireCondition(navigator.gpu, 'WebGPU is unavailable');
   const adapter = options.adapter ?? await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -528,9 +533,9 @@ export async function createZipWebGpuEngine(
     } } }, logLevel: 'error', debug: true }, adapter);
     requireCondition(backend.queryType !== 'none', 'dedicated device lacks GPU profiling');
     requireCondition(backend.device.limits.maxComputeWorkgroupStorageSize >= 21504 &&
-      backend.device.limits.maxComputeInvocationsPerWorkgroup >= 128 &&
-      backend.device.limits.maxComputeWorkgroupSizeX >= 128 &&
-      backend.device.limits.maxStorageBuffersPerShaderStage >= 6, 'device limits cannot execute the full attention tile');
+      backend.device.limits.maxComputeInvocationsPerWorkgroup >= (hasNormalization ? 256 : 128) &&
+      backend.device.limits.maxComputeWorkgroupSizeX >= (hasNormalization ? 256 : 128) &&
+      backend.device.limits.maxStorageBuffersPerShaderStage >= (hasNormalization ? 7 : 6), 'device limits cannot execute the planned kernels');
     backend.device.addEventListener('uncapturederror', event => { fatal(event.error); });
     void backend.device.lost.then(info => { if (!closing) fatal(new Error(`ZipEnhancer GPU device lost: ${info.reason}: ${info.message}`)); });
     backend.device.pushErrorScope('out-of-memory');
@@ -561,6 +566,7 @@ export async function createZipWebGpuEngine(
     for (const tensor of plan.tensors) if (tensor.aliasOf) views.set(tensor.name, views.get(validated.roots.get(tensor.name)!)!.reshape(tensor.dims));
     registerOperator('ZipRelativeAttention', attentionEntry);
     registerOperator('ZipSwoosh', swooshEntry);
+    registerOperator('ZipNormalization', zipNormalization);
     for (const node of validated.computeNodes) {
       // Include partially created kernel records in cleanup if its eager parser rejects.
       kernels.push(node.id);
