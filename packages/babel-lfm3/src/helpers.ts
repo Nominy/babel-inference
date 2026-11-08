@@ -65,10 +65,15 @@ export function parseLfm3TextAssets(value: unknown): Lfm3TextAssets {
 /** Bundle file declaring the LFM3 text decoder; its presence makes a bundle an LLM-text bundle. */
 export const LFM3_TEXT_DECODER_PATH = 'e2e/text-decoder.json';
 export const LFM3_TEXT_DECODER_SCHEMA = 'babel-lfm3-text-decoder-v1';
-/** Optional LLM-only encoder (same I/O as the shared e2e graph): when declared, LLM audio embeddings come from it while
- * segmentation, edges and CTC timing keep the shared graph. */
+/** Optional LLM-only encoder: the shared e2e graph with replaced weights (same layout and I/O), shipped as a byte patch of
+ * the shared graph. When declared, LLM audio embeddings come from the patched graph while segmentation, edges and CTC
+ * timing keep the shared graph. LFM3_LLM_ENCODER_GRAPH_PATH names the patched graph (placement policy, diagnostics); it
+ * is not a bundle file. */
 export const LFM3_LLM_ENCODER_GRAPH_PATH = 'e2e/llm-encoder.fp16.onnx';
 export const LFM3_LLM_ENCODER_SIDECAR_PATH = 'e2e/llm-encoder.json';
+export const LFM3_LLM_ENCODER_PATCH_PATH = 'e2e/llm-encoder.patch.bin';
+export const LFM3_LLM_ENCODER_PATCH_INDEX_PATH = 'e2e/llm-encoder.patch.json';
+export const LFM3_GRAPH_PATCH_SCHEMA = 'babel-graph-byte-patch-v1';
 /** Longest row an encoder may read whole: GigaAM's rotary table holds 5,000 frames (200 s); keep a margin. */
 export const LFM3_MAX_WHOLE_ROW_SECONDS = 190;
 
@@ -84,15 +89,15 @@ export interface Lfm3TextDecoderDeclaration {
   readonly externalData: readonly { readonly path: string; readonly file: string }[];
   /** Largest decoder initializer in bytes: the single WebGPU buffer/storage binding the adapter must allow. */
   readonly requiredBufferBytes: number;
-  /** LLM-only encoder graph and sidecar; absent = the shared e2e graph supplies the audio embeddings. */
-  readonly encoder?: { readonly graph: string; readonly sidecar: string };
+  /** LLM-only encoder patch, its index and sidecar; absent = the shared e2e graph supplies the audio embeddings. */
+  readonly encoder?: { readonly patch: string; readonly patchIndex: string; readonly sidecar: string };
   /** Rows up to this length run through the LLM whole; absent = the 20 s piece limit. */
   readonly wholeRowMaxSeconds?: number;
 }
 
 /** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData,
- * [encoder: { graph, sidecar }], [wholeRowMaxSeconds] } }`; every named file must be a bundle file (`files`: manifest
- * paths, already validated as safe). */
+ * [encoder: { patch, patchIndex, sidecar }], [wholeRowMaxSeconds] } }`; every named file must be a bundle file (`files`:
+ * manifest paths, already validated as safe). */
 export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
   const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
   const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
@@ -103,8 +108,9 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
       typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
       !Number.isSafeInteger(llm.requiredBufferBytes) || (llm.requiredBufferBytes as number) <= 0 ||
       !externalData || externalData.some(item => typeof item.path !== 'string' || !/^[^\\/]+$/.test(item.path) || !bundled(item.file)) ||
-      (encoder && (encoder.graph !== LFM3_LLM_ENCODER_GRAPH_PATH || encoder.sidecar !== LFM3_LLM_ENCODER_SIDECAR_PATH ||
-        !bundled(encoder.graph) || !bundled(encoder.sidecar))) ||
+      (encoder && (encoder.patch !== LFM3_LLM_ENCODER_PATCH_PATH || encoder.patchIndex !== LFM3_LLM_ENCODER_PATCH_INDEX_PATH ||
+        encoder.sidecar !== LFM3_LLM_ENCODER_SIDECAR_PATH || !bundled(encoder.patch) || !bundled(encoder.patchIndex) ||
+        !bundled(encoder.sidecar))) ||
       (wholeRow !== undefined && (typeof wholeRow !== 'number' || !Number.isFinite(wholeRow) || wholeRow <= 20 ||
         wholeRow > LFM3_MAX_WHOLE_ROW_SECONDS))) {
     throw new Error(`${LFM3_TEXT_DECODER_PATH} is unsupported or names files missing from the model bundle.`);
@@ -112,8 +118,55 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
   return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
     requiredBufferBytes: llm.requiredBufferBytes as number,
     externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))),
-    ...encoder ? { encoder: Object.freeze({ graph: encoder.graph as string, sidecar: encoder.sidecar as string }) } : {},
+    ...encoder ? { encoder: Object.freeze({ patch: encoder.patch as string, patchIndex: encoder.patchIndex as string,
+      sidecar: encoder.sidecar as string }) } : {},
     ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {} });
+}
+
+export interface Lfm3GraphPatchIndex {
+  readonly baseSha256: string;
+  readonly baseBytes: number;
+  readonly resultSha256: string;
+  readonly resultBytes: number;
+  readonly patchBytes: number;
+  /** [offset, length] byte ranges of the base replaced, in order, by consecutive slices of the patch file. */
+  readonly ranges: readonly (readonly [number, number])[];
+}
+
+/** Validates a graph byte patch index (babel_experiment/scripts/make_graph_patch.py): same-size graphs, ascending
+ * non-overlapping in-bounds ranges whose lengths sum to the patch size. */
+export function parseLfm3GraphPatchIndex(value: unknown): Lfm3GraphPatchIndex {
+  const document = section(value, 'graph patch index'), sha = /^[0-9a-f]{64}$/;
+  const ranges = Array.isArray(document.ranges) ? document.ranges : null;
+  const baseBytes = positive(document.baseBytes, 'graph patch baseBytes'), patchBytes = positive(document.patchBytes, 'graph patch patchBytes');
+  let end = 0, total = 0;
+  const valid = document.schema === LFM3_GRAPH_PATCH_SCHEMA && typeof document.baseSha256 === 'string' && sha.test(document.baseSha256) &&
+    typeof document.resultSha256 === 'string' && sha.test(document.resultSha256) && document.resultBytes === baseBytes && ranges !== null &&
+    ranges.length > 0 && ranges.every(range => {
+      if (!Array.isArray(range) || range.length !== 2 || !Number.isSafeInteger(range[0]) || !Number.isSafeInteger(range[1])) return false;
+      const [offset, length] = range as [number, number];
+      if (offset < end || length <= 0 || offset + length > baseBytes) return false;
+      end = offset + length; total += length;
+      return true;
+    }) && total === patchBytes;
+  if (!valid) throw new Error('LFM3 graph patch index is unsupported or inconsistent.');
+  return Object.freeze({ baseSha256: document.baseSha256 as string, baseBytes, resultSha256: document.resultSha256 as string,
+    resultBytes: baseBytes, patchBytes, ranges: Object.freeze((ranges as [number, number][]).map(([o, n]) => Object.freeze([o, n] as const))) });
+}
+
+/** A new buffer: `base` with the index's ranges replaced by consecutive patch bytes. Neither input is modified. */
+export function applyLfm3GraphPatch(base: ArrayBuffer, index: Lfm3GraphPatchIndex, patch: ArrayBuffer): ArrayBuffer {
+  if (base.byteLength !== index.baseBytes || patch.byteLength !== index.patchBytes) {
+    throw new Error('LFM3 graph patch does not match its base graph or patch file size.');
+  }
+  const result = new Uint8Array(index.resultBytes), source = new Uint8Array(patch);
+  result.set(new Uint8Array(base));
+  let cursor = 0;
+  for (const [offset, length] of index.ranges) {
+    result.set(source.subarray(cursor, cursor + length), offset);
+    cursor += length;
+  }
+  return result.buffer;
 }
 
 /** Number of `<|audio|>` placeholders the HF processor emits for a clip: ceil(frames / stride), where

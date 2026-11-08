@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, Lfm3Detokenizer, lfm3AudioTokenCount, lfm3GreedyToken,
-  lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask, parseLfm3TextAssets,
-  parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
+import { LFM3_LLM_ENCODER_PATCH_INDEX_PATH, LFM3_LLM_ENCODER_PATCH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, Lfm3Detokenizer,
+  applyLfm3GraphPatch, lfm3AudioTokenCount, lfm3GreedyToken, lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask,
+  parseLfm3GraphPatchIndex, parseLfm3TextAssets, parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
 
 // lfm3-text.json as exported (babel_experiment/scripts/export_lfm3_text_assets.py); golden values produced from the
 // HF processor/tokenizer by scripts/lfm3-parity/lfm3_parity_reference.py fixtures.
@@ -113,8 +113,8 @@ test('text decoder declarations: an LLM-only encoder and whole-row limit are opt
   const llm = { precision: 'q8f16', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
     requiredBufferBytes: 262144000, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }] };
   const base = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file]);
-  const withEncoder = new Set([...base, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH]);
-  const encoder = { graph: LFM3_LLM_ENCODER_GRAPH_PATH, sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH };
+  const encoder = { patch: LFM3_LLM_ENCODER_PATCH_PATH, patchIndex: LFM3_LLM_ENCODER_PATCH_INDEX_PATH, sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH };
+  const withEncoder = new Set([...base, ...Object.values(encoder)]);
   const parse = (extra: Record<string, unknown>, files = withEncoder) =>
     parseLfm3TextDecoderDeclaration({ schema: 'babel-lfm3-text-decoder-v1', default: 'llm', llm: { ...llm, ...extra } }, files);
   // Released declarations without the new fields keep the shared encoder and 20 s pieces.
@@ -124,6 +124,23 @@ test('text decoder declarations: an LLM-only encoder and whole-row limit are opt
   assert.deepEqual(parse({ encoder, wholeRowMaxSeconds: 190 }).encoder, encoder);
   assert.equal(parse({ encoder, wholeRowMaxSeconds: 190 }).wholeRowMaxSeconds, 190);
   assert.throws(() => parse({ encoder }, base), /names files missing/);
-  assert.throws(() => parse({ encoder: { ...encoder, graph: 'e2e/e2e-tag.fp16.onnx' } }));
+  assert.throws(() => parse({ encoder: { ...encoder, patch: 'e2e/e2e-tag.fp16.onnx' } }));
+  assert.throws(() => parse({ encoder: { graph: 'e2e/llm-encoder.fp16.onnx', sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH } }));
   for (const wholeRowMaxSeconds of [20, 191, '60', Number.NaN]) assert.throws(() => parse({ encoder, wholeRowMaxSeconds }));
+});
+
+test('graph byte patches: ordered in-bounds ranges rebuild the result without touching their inputs', () => {
+  const sha = (c: string) => c.repeat(64);
+  const index = { schema: 'babel-graph-byte-patch-v1', baseSha256: sha('a'), baseBytes: 10, resultSha256: sha('b'), resultBytes: 10,
+    patchBytes: 3, ranges: [[1, 2], [7, 1]] };
+  const base = Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), patch = Uint8Array.from([11, 12, 17]);
+  const parsed = parseLfm3GraphPatchIndex(index);
+  assert.deepEqual([...new Uint8Array(applyLfm3GraphPatch(base.buffer, parsed, patch.buffer))], [0, 11, 12, 3, 4, 5, 6, 17, 8, 9]);
+  assert.deepEqual([...base], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  for (const bad of [{ ranges: [[1, 2], [2, 1]] }, { ranges: [[7, 1], [1, 2]] }, { ranges: [[1, 2], [9, 2]], patchBytes: 4 },
+    { patchBytes: 4 }, { resultBytes: 11 }, { ranges: [] }, { baseSha256: 'x' }, { schema: 'other' }]) {
+    assert.throws(() => parseLfm3GraphPatchIndex({ ...index, ...bad }), /graph patch/);
+  }
+  assert.throws(() => applyLfm3GraphPatch(base.buffer.slice(1), parsed, patch.buffer), /does not match/);
+  assert.throws(() => applyLfm3GraphPatch(base.buffer, parsed, patch.buffer.slice(1)), /does not match/);
 });

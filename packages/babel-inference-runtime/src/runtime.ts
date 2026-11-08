@@ -12,7 +12,8 @@ import { SHARED_FEATURE_DIM, SHARED_FRAME_SAMPLES, sharedFrameCount, sharedEncod
 import { parseE2ELanguageModel, type E2ELanguageModel, type E2ELmSearchParams } from '@nominy/babel-inference-core/e2e-lm';
 import { polishRowText } from '@nominy/babel-inference-core/policy/polish';
 import { E2E_CTC_TARGETS_PATH, assertE2ETargetEncoderMatches, createE2ETargetEncoder, type E2ETargetEncoder } from '@nominy/babel-inference-core/e2e-encode';
-import { LFM3_HIDDEN_SIZE, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, LFM3_TEXT_DECODER_PATH,
+import { LFM3_HIDDEN_SIZE, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_PATCH_INDEX_PATH, LFM3_LLM_ENCODER_PATCH_PATH,
+  LFM3_LLM_ENCODER_SIDECAR_PATH, LFM3_TEXT_DECODER_PATH, applyLfm3GraphPatch, parseLfm3GraphPatchIndex,
   parseLfm3TextDecoderDeclaration, type Lfm3Decoder, type Lfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
 import { createLfm3Decoder } from '@nominy/babel-lfm3/runtime';
 import type { E2ETextResources } from '@nominy/babel-inference-core/e2e-numerals';
@@ -40,7 +41,8 @@ const E2E_GRAPH_PATH = 'e2e/e2e-tag.fp16.onnx';
 const E2E_SIDECAR_PATH = 'e2e/e2e-tag.json';
 const E2E_FRONTEND_PATH = 'e2e/asr-frontend.json';
 const SEGMENTATION_SIDECAR_PATH = 'e2e/segmentation.json';
-/** `llmEncoder` exists only in bundles whose e2e/text-decoder.json declares an LLM-only encoder. */
+/** `llmEncoder` exists only in bundles whose e2e/text-decoder.json declares an LLM-only encoder; its graph is built
+ * in memory from the shared graph and the declared byte patch (the path is a label, not a bundle file). */
 const NEURAL_GRAPHS = { e2e: E2E_GRAPH_PATH, segmentation: 'e2e/segmentation.onnx', edges: 'e2e/edges.onnx',
   llmEncoder: LFM3_LLM_ENCODER_GRAPH_PATH } as const;
 type GraphKey = keyof typeof NEURAL_GRAPHS;
@@ -129,7 +131,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   let gpuDevice: HardwareGpuDevice | null = null;
   let placementPolicyPromise: Promise<PlacementPolicy> | null = null;
   let e2eModelPromise: Promise<E2EModel & { graphBytes: number }> | null = null;
-  let llmEncoderModelPromise: Promise<E2EModel & { graphBytes: number }> | null = null;
+  let llmEncoderModelPromise: Promise<E2EModel & { graphBytes: number; graphSha256: string }> | null = null;
   let e2eSearchPromise: Promise<{ lm: E2ELanguageModel; params: E2ELmSearchParams }> | null = null;
   let textDecoderPromise: Promise<TextDecoderDeclaration | null> | null = null;
   let lfm3DecoderPromise: Promise<Lfm3Decoder> | null = null;
@@ -382,13 +384,27 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   }
 
   /** The declared LLM-only encoder: the shared graph's I/O contract, read only for audio_embeddings. */
-  async function getLlmEncoderModel(): Promise<E2EModel & { graphBytes: number }> {
+  async function getLlmEncoderModel(): Promise<E2EModel & { graphBytes: number; graphSha256: string }> {
     llmEncoderModelPromise ??= cachedJson(LFM3_LLM_ENCODER_SIDECAR_PATH).then(value => {
       const { sidecar, angleLogits, audioEmbeddings } = parseEncoderSidecar(value, 'The LLM encoder sidecar');
+      const graphSha256 = value && typeof value === 'object' && 'graphSha256' in value ? value.graphSha256 : undefined;
       if (!audioEmbeddings) throw new Error('The LLM encoder sidecar declares no audio_embeddings output.');
-      return { ...createE2EModel(sidecar), graphBytes: sidecar.graphBytes, angleLogits, audioEmbeddings };
+      if (typeof graphSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(graphSha256)) throw new Error('The LLM encoder sidecar has no graph identity.');
+      return { ...createE2EModel(sidecar), graphBytes: sidecar.graphBytes, graphSha256, angleLogits, audioEmbeddings };
     }).catch(error => { llmEncoderModelPromise = null; throw error; });
     return llmEncoderModelPromise;
+  }
+
+  /** The LLM-only encoder graph: the released shared graph with the bundle's byte patch, verified end to end (patch base =
+   * the release's e2e graph pin, result = the LLM encoder sidecar identity). */
+  async function patchedLlmEncoderGraph(graphSha256: string): Promise<ArrayBuffer> {
+    const index = parseLfm3GraphPatchIndex(await cachedJson(LFM3_LLM_ENCODER_PATCH_INDEX_PATH));
+    if (index.baseSha256 !== INFERENCE_RELEASE.e2e.graphSha256 || index.resultSha256 !== graphSha256) {
+      throw new Error('The LLM encoder patch does not connect the released e2e graph to the LLM encoder sidecar.');
+    }
+    const graph = applyLfm3GraphPatch(await cachedArrayBuffer(E2E_GRAPH_PATH), index, await cachedArrayBuffer(LFM3_LLM_ENCODER_PATCH_PATH));
+    if (await sha256Hex(graph) !== graphSha256) throw new Error('The patched LLM encoder graph differs from its sidecar identity.');
+    return graph;
   }
 
   /** CTC text only: the word LM and beam-search parameters of e2e/decoder.json. */
@@ -594,11 +610,12 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const policy = await getPlacementPolicy(), placement = policy.graphs[key];
     if (!placement) throw new Error(`The GPU placement policy does not cover ${path}.`);
     const required = largestInitializerBytes(placement);
-    const e2eModel = key === 'e2e' ? await getE2EModel() : key === 'llmEncoder' ? await getLlmEncoderModel() : null;
+    const llmEncoder = key === 'llmEncoder' ? await getLlmEncoderModel() : null;
+    const e2eModel = key === 'e2e' ? await getE2EModel() : llmEncoder;
     const graphBytes = e2eModel ? e2eModel.graphBytes : (await getSegmentationModel()).graphs[key as 'segmentation' | 'edges'].bytes;
     await requireHardwareGpu(required);
     if (placement.path !== path) throw new Error(`GPU placement policy describes a different graph than ${path}.`);
-    const bytes = await cachedArrayBuffer(path);
+    const bytes = llmEncoder ? await patchedLlmEncoderGraph(llmEncoder.graphSha256) : await cachedArrayBuffer(path);
     if (bytes.byteLength !== graphBytes) throw new Error(`The cached ${path} graph size differs from its sidecar identity.`);
     const session = await ort.InferenceSession.create(bytes, { ...LOCAL_NEURAL_SESSION_POLICY });
     emitInferenceProgress(activePipelineCallbacks, { phase: 'loading-neural-session', model: path, lane: activePipelineLane, completed: 1, total: 1 });
