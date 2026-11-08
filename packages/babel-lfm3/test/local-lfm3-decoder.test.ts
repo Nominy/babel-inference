@@ -111,7 +111,8 @@ test('text assets are validated', () => {
 
 test('text decoder declarations: an LLM-only encoder and whole-row limit are optional, bundled and bounded', () => {
   const llm = { precision: 'q8f16', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
-    requiredBufferBytes: 262144000, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }] };
+    requiredBufferBytes: 262144000, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }],
+    staticKv: { maxPositions: 4096, localWindow: 256 } };
   const base = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file]);
   const encoder = { patch: LFM3_LLM_ENCODER_PATCH_PATH, patchIndex: LFM3_LLM_ENCODER_PATCH_INDEX_PATH, sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH };
   const withEncoder = new Set([...base, ...Object.values(encoder)]);
@@ -127,6 +128,22 @@ test('text decoder declarations: an LLM-only encoder and whole-row limit are opt
   assert.throws(() => parse({ encoder: { ...encoder, patch: 'e2e/e2e-tag.fp16.onnx' } }));
   assert.throws(() => parse({ encoder: { graph: 'e2e/llm-encoder.fp16.onnx', sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH } }));
   for (const wholeRowMaxSeconds of [20, 191, '60', Number.NaN]) assert.throws(() => parse({ encoder, wholeRowMaxSeconds }));
+});
+
+test('text decoder declarations: the static KV geometry is required and bounded', () => {
+  const llm = { precision: 'q4f16-q8head', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
+    requiredBufferBytes: 1, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }] };
+  const files = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file]);
+  const parse = (staticKv: unknown) =>
+    parseLfm3TextDecoderDeclaration({ schema: 'babel-lfm3-text-decoder-v1', default: 'llm', llm: { ...llm, staticKv } }, files);
+  assert.deepEqual(parse({ maxPositions: 4096, localWindow: 256 }).staticKv, { maxPositions: 4096, localWindow: 256 });
+  assert.deepEqual(parse({ maxPositions: 256, localWindow: 256 }).staticKv, { maxPositions: 256, localWindow: 256 });
+  // Graphs built before the static-KV runtime declare no geometry and cannot run on it.
+  assert.throws(() => parse(undefined));
+  for (const bad of [{ maxPositions: 255, localWindow: 128 }, { maxPositions: 16385, localWindow: 256 }, { maxPositions: 4096, localWindow: 0 },
+    { maxPositions: 512, localWindow: 513 }, { maxPositions: 4096.5, localWindow: 256 }, { maxPositions: '4096', localWindow: 256 }, { maxPositions: 4096 }]) {
+    assert.throws(() => parse(bad), JSON.stringify(bad));
+  }
 });
 
 test('graph byte patches: ordered in-bounds ranges rebuild the result without touching their inputs', () => {

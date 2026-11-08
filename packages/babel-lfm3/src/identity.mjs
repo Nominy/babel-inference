@@ -32,7 +32,8 @@ export async function readOrtLfm3RuntimeSnapshot() {
   for (const { name, sourcePath } of ortLfm3RuntimeAssets) {
     await record(`${ORT_LFM3_PACKAGE}/dist/${name}`, sourcePath);
   }
-  for (const name of ['assets.mjs', 'identity.mjs']) {
+  // The entry is recorded as installed (upstream bytes); ort-transforms.mjs is how bundles change it.
+  for (const name of ['assets.mjs', 'identity.mjs', 'ort-transforms.mjs']) {
     await record(`babel-lfm3/src/${name}`, fileURLToPath(new URL(name, import.meta.url)));
   }
   entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);

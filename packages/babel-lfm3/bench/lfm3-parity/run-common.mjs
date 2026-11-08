@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { ortLfm3RuntimeAssets } from '@nominy/babel-lfm3/assets';
+import { ortLfm3BuildPlugin } from '@nominy/babel-lfm3/build';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
@@ -148,10 +149,11 @@ export function runPython(run, script, argv, { python, cwd = root, env = {}, onE
   });
 }
 
-/** Bundles a harness page with package-owned ORT resolution (extern WASM loaded from /ort/). */
+/** Bundles a harness page with package-owned ORT resolution (extern WASM loaded from /ort/) and the package's ORT 1.30
+ * build transforms (src/ort-transforms.mjs), as in application builds. */
 export async function bundlePage(run, entry, outfile) {
   await build({ entryPoints: [path.join(here, entry)], outfile, bundle: true, format: 'esm', platform: 'browser',
-    target: 'chrome120', conditions: ['onnxruntime-web-use-extern-wasm'], logLevel: 'warning', sourcemap: false });
+    target: 'chrome120', conditions: ['onnxruntime-web-use-extern-wasm'], plugins: [ortLfm3BuildPlugin()], logLevel: 'warning', sourcemap: false });
   const sha256 = await sha256File(outfile);
   await run.log(`page bundle ${outfile} sha256 ${sha256}`);
   return { outfile, sha256 };
@@ -174,7 +176,9 @@ async function gpuProcessMemoryMiB(profileToken) {
  * Serves the bundled page and runs it in headed Chromium until it reports page-done / page-failed / stopped.
  * Endpoints: POST /event (progress), POST <path> for each `posts` handler (raw Buffer body), GET /control (stop flag),
  * GET /config.json, /page.js, /ort/<ORT 1.30 loader+WASM>, and static `routes` (prefix -> directory). `chromiumArgs` are
- * appended to the launch flags (e.g. --enable-webgpu-developer-features for unquantized GPU timestamps).
+ * appended to the launch flags (e.g. --enable-webgpu-developer-features for unquantized GPU timestamps), followed by the
+ * host's space-separated LFM3_BENCH_CHROMIUM_ARGS (e.g. Linux NVIDIA under Xvfb: --use-angle=vulkan --ignore-gpu-blocklist
+ * --enable-dawn-features=vulkan_enable_f16_on_nvidia).
  */
 export async function runPage(run, { bundle, config, routes = {}, posts = {}, watchdogMs = 600_000, chromiumArgs = [] }) {
   const ortFiles = new Map(ortLfm3RuntimeAssets.map(({ name, sourcePath }) => [name, sourcePath]));
@@ -232,8 +236,10 @@ export async function runPage(run, { bundle, config, routes = {}, posts = {}, wa
   const port = server.address().port;
   // A throwaway profile with a unique name: identifies this Chromium's process tree for GPU-memory sampling.
   const profile = path.join(run.runDir, 'page', `profile-${process.pid}-${Date.now()}`);
+  const hostArgs = (process.env.LFM3_BENCH_CHROMIUM_ARGS ?? '').split(/\s+/).filter(Boolean);
   const context = await chromium.launchPersistentContext(profile, { headless: false,
-    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--disk-cache-size=1', ...chromiumArgs] });
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--disk-cache-size=1', ...chromiumArgs, ...hostArgs] });
+  if (hostArgs.length) await log(`chromium host args (LFM3_BENCH_CHROMIUM_ARGS): ${hostArgs.join(' ')}`);
   status.gpu = { gpuProcessDedicatedMiB: null, peakMiB: null, samples: 0 };
   let sampling = true;
   const sampler = (async () => {

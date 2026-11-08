@@ -143,14 +143,16 @@ export class Lfm3GpuGreedy {
     return (await this.selectRows(logits, 1, suppress))[0]!;
   }
 
-  /** Greedy token of each of `rows` consecutive logits rows ([rows, width] float32, row-major) in one submission. */
-  async selectRows(logits: GPUBuffer, rows: number, suppress: Uint8Array): Promise<Uint32Array> {
+  /** Greedy token of each of `rows` consecutive logits rows ([rows, width] float32, row-major), starting at row
+   * `firstRow` of `logits`, in one submission. */
+  async selectRows(logits: GPUBuffer, rows: number, suppress: Uint8Array, firstRow = 0): Promise<Uint32Array> {
     if (this.#disposed) throw new Error('The LFM3 GPU greedy reducer was released.');
     if (this.#buffers && this.#buffers.width !== suppress.length) throw new Error('LFM3 logits width changed between runs.');
     if (suppress.length === 0) throw new Error('LFM3 logits have no selectable token.');
     if (!Number.isSafeInteger(rows) || rows < 1) throw new RangeError('LFM3 greedy selection needs at least one logits row.');
+    if (!Number.isSafeInteger(firstRow) || firstRow < 0) throw new RangeError('LFM3 greedy selection needs a non-negative first row.');
     const rowBytes = suppress.length * 4;
-    if (rows > 1 && rowBytes % TOKEN_STRIDE !== 0) throw new Error('LFM3 logits rows are not 256-byte aligned for multi-row selection.');
+    if ((rows > 1 || firstRow > 0) && rowBytes % TOKEN_STRIDE !== 0) throw new Error('LFM3 logits rows are not 256-byte aligned for multi-row selection.');
     if (this.#buffers && this.#buffers.rows < rows) this.#destroyBuffers();
     const device = this.device;
     // Invalid GPU commands must reject, not leave a zero/stale token in readback.
@@ -166,7 +168,7 @@ export class Lfm3GpuGreedy {
       // Dispatches of one pass run in order, so every row may reuse the partials buffer.
       for (let row = 0; row < rows; row++) {
         pass.setBindGroup(0, device.createBindGroup({ layout: this.layout, entries: [
-          { binding: 0, resource: { buffer: logits, offset: row * rowBytes, size: rowBytes } },
+          { binding: 0, resource: { buffer: logits, offset: (firstRow + row) * rowBytes, size: rowBytes } },
           { binding: 1, resource: { buffer: buffers.suppressed } },
           { binding: 2, resource: { buffer: buffers.partials } },
           { binding: 3, resource: { buffer: buffers.token, offset: row * TOKEN_STRIDE, size: 4 } }

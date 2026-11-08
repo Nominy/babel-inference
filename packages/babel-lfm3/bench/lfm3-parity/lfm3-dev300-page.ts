@@ -9,7 +9,8 @@ import { adapterInfo, download, event, post, stopRequested, tokenReporter } from
 interface Dev300Clip { clipId: string; name: string; duration: number; melFrames: number; audioTokens: number }
 interface Dev300Config {
   variant: string; embeddings: 'browser' | 'python'; connector: string;
-  decoder: { graph: string; externalData: { path: string; url: string }[] };
+  /** A static-KV graph (make_lfm3_capture_graph.py --static-kv) and its geometry. */
+  decoder: { graph: string; externalData: { path: string; url: string }[]; staticKv: { maxPositions: number; localWindow: number } };
   clips: Dev300Clip[]; warmup: Dev300Clip | null;
   /** Clip names whose raw step-0 decoder logits are posted to /logits (precision diagnostics). */
   logitsClips: string[];
@@ -34,7 +35,8 @@ async function loadDecoder(config: Dev300Config['decoder']): Promise<Lfm3Decoder
   const [textAssets, vocab, graph, ...data] = await Promise.all([
     download('/assets/lfm3-text.json', 'lfm3-text.json'), download('/assets/lfm3-vocab.bin', 'lfm3-vocab.bin'),
     download(config.graph, 'graph'), ...config.externalData.map(file => download(file.url, file.path))]);
-  return createLfm3Decoder({ textAssets, vocab, graph, externalData: config.externalData.map((file, index) => ({ path: file.path, data: data[index] })) },
+  return createLfm3Decoder({ textAssets, vocab, graph, staticKv: config.staticKv,
+    externalData: config.externalData.map((file, index) => ({ path: file.path, data: data[index] })) },
     { wasmPaths: '/ort/' });
 }
 

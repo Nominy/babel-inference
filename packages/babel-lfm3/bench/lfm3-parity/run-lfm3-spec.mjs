@@ -27,11 +27,14 @@ const { values: args } = parseArgs({ options: {
   'cost-curve': { type: 'string' }, ks: { type: 'string', default: '0,1,2,3,4,6,8,12,16,24' },
   /** Only the run-cost microbenchmark (tokens fed x same/growing shape) of the decoder. */
   'run-cost': { type: 'boolean', default: false },
-  /** Only the graph-capture probe: static-shape decode steps under enableGraphCapture vs ordinary decoding. */
-  capture: { type: 'boolean', default: false }, steps: { type: 'string', default: '64' },
-  'audio-index-type': { type: 'string', default: 'int64' }, 'static-only': { type: 'boolean', default: false }
+  /** Only the graph-capture probe (lfm3-capture-page.ts): the static-KV graph under graph capture, teacher-forced
+   * against reference.onnx in the decoder dir (the original graph), over a prefill of `prefill` tokens + `steps` steps. */
+  capture: { type: 'boolean', default: false }, steps: { type: 'string', default: '64' }, prefill: { type: 'string', default: '600' },
+  /** Static KV geometry of the decoder graph (make_lfm3_capture_graph.py --static-kv; text-decoder.json llm.staticKv). */
+  'max-positions': { type: 'string', default: '4096' }, 'local-window': { type: 'string', default: '256' }
 } });
 for (const key of ['run-dir', 'data-dir', 'decoder-dir', 'assets-dir']) if (!args[key]) throw new Error(`--${key} is required`);
+const staticKv = { maxPositions: Number(args['max-positions']), localWindow: Number(args['local-window']) };
 const runDir = path.resolve(args['run-dir']), dataDir = path.resolve(args['data-dir']), decoderDir = path.resolve(args['decoder-dir']);
 const modes = args.modes.split(',');
 if (!modes.every(mode => mode === 'greedy' || mode === 'spec')) throw new Error('--modes: greedy and/or spec');
@@ -66,7 +69,7 @@ try {
     await stage('capture', async () => {
       const page = await bundlePage(run, 'lfm3-capture-page.ts', path.join(runDir, 'page/capture.js'));
       const dataFiles = (await readdir(decoderDir)).filter(name => name.startsWith(`${args['decoder-graph']}_data`)).sort();
-      const config = { variant: args.variant, steps: Number(args.steps), audioIndexType: args['audio-index-type'], staticOnly: args['static-only'],
+      const config = { variant: args.variant, steps: Number(args.steps), prefill: Number(args.prefill),
         decoder: { graph: `/decoder/${args['decoder-graph']}`, externalData: dataFiles.map(name => ({ path: name, url: `/decoder/${name}` })) } };
       await runPage(run, { bundle: page, config, watchdogMs: 900_000, routes: { '/decoder/': decoderDir },
         posts: { '/capture': async (_url, body) => {
@@ -89,7 +92,7 @@ try {
       status.units = { done: 0, total: ks.length * 2 };
       const config = { variant: args.variant, rows: [], warmup: null, done: [], modes, maxDraftTokens: 1, maxRunTokens: 64,
         costCurve: { row, ks, repeats: 2 },
-        decoder: { graph: `/decoder/${args['decoder-graph']}`, externalData: dataFiles.map(name => ({ path: name, url: `/decoder/${name}` })) } };
+        decoder: { graph: `/decoder/${args['decoder-graph']}`, externalData: dataFiles.map(name => ({ path: name, url: `/decoder/${name}` })), staticKv } };
       await runPage(run, { bundle, config, watchdogMs: 900_000,
         routes: { '/decoder/': decoderDir, '/assets/': args['assets-dir'], '/data/': dataDir },
         posts: { '/curve': async (_url, body) => {
@@ -122,7 +125,7 @@ try {
     const pick = ({ clipId, name, duration, audioTokens, ctc }) => ({ clipId, name, duration, audioTokens, ctc });
     const config = { variant: args.variant, rows: rows.map(pick), warmup: pick(rows[0]), done: [...done], modes, costCurve: null,
       maxDraftTokens: Number(args['max-draft']), maxRunTokens: Number(args['max-run']),
-      decoder: { graph: `/decoder/${args['decoder-graph']}`, externalData: dataFiles.map(name => ({ path: name, url: `/decoder/${name}` })) } };
+      decoder: { graph: `/decoder/${args['decoder-graph']}`, externalData: dataFiles.map(name => ({ path: name, url: `/decoder/${name}` })), staticKv } };
     await runPage(run, { bundle, config, watchdogMs: 900_000,
       routes: { '/decoder/': decoderDir, '/assets/': args['assets-dir'], '/data/': dataDir },
       posts: { '/result': async (_url, body) => {

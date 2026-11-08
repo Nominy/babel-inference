@@ -109,7 +109,8 @@ try {
       const pick = ({ clipId, name, duration, melFrames, audioTokens }) => ({ clipId, name, duration, melFrames, audioTokens });
       const graphUrl = variant.accuracy === null ? `/llm/${path.basename(variant.graph)}` : `/graphs/${path.basename(variant.graph)}`;
       const config = { variant: variant.name, embeddings: variant.embeddings, connector: '/encoder/gigaam-connector.fp16.onnx',
-        decoder: { graph: graphUrl, externalData: dataFiles.map(name => ({ path: name, url: `/llm/${name}` })) },
+        // The static-KV runtime needs a make_lfm3_capture_graph.py --static-kv graph (geometry as in text-decoder.json).
+        decoder: { graph: graphUrl, externalData: dataFiles.map(name => ({ path: name, url: `/llm/${name}` })), staticKv: { maxPositions: 4096, localWindow: 256 } },
         clips: pending.map(pick), warmup: pick(pending[0]), logitsClips };
       const started = Date.now();
       let fresh = 0;

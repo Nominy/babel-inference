@@ -72,6 +72,8 @@ export interface TextDecoderExecution {
   /** Speculative decoding: draft tokens verified and accepted (0 without speculation). */
   readonly draftedTokens: number;
   readonly acceptedTokens: number;
+  /** Whether decode runs replayed ORT graph captures (false: the adapter refused capture; same graph, uncaptured). */
+  readonly graphCapture: boolean;
   /** Generated tokens per second of decoding. */
   readonly decodeTokensPerSecond: number | null;
 }

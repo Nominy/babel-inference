@@ -26,6 +26,10 @@
       "types": "./src/assets.d.mts",
       "default": "./src/assets.mjs"
     },
+    "./build": {
+      "types": "./src/ort-transforms.d.mts",
+      "default": "./src/ort-transforms.mjs"
+    },
     "./identity": {
       "types": "./src/identity.d.mts",
       "default": "./src/identity.mjs"

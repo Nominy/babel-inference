@@ -9,7 +9,7 @@ import { adapterInfo, download, event, post, stopRequested, tokenReporter } from
 interface SpecRow { clipId: string; name: string; duration: number; audioTokens: number; ctc: string }
 interface SpecConfig {
   variant: string;
-  decoder: { graph: string; externalData: { path: string; url: string }[] };
+  decoder: { graph: string; externalData: { path: string; url: string }[]; staticKv: { maxPositions: number; localWindow: number } };
   rows: SpecRow[]; warmup: SpecRow | null;
   /** (row, mode) pairs already recorded; skipped. */
   done: string[];
@@ -24,8 +24,9 @@ async function loadDecoder(config: SpecConfig['decoder']): Promise<{ decoder: Lf
   const [textAssets, vocab, graph, ...data] = await Promise.all([
     download('/assets/lfm3-text.json', 'lfm3-text.json'), download('/assets/lfm3-vocab.bin', 'lfm3-vocab.bin'),
     download(config.graph, 'graph'), ...config.externalData.map(file => download(file.url, file.path))]);
-  const decoder = await createLfm3Decoder({ textAssets, vocab: vocab.slice(0), graph,
+  const decoder = await createLfm3Decoder({ textAssets, vocab: vocab.slice(0), graph, staticKv: config.staticKv,
     externalData: config.externalData.map((file, index) => ({ path: file.path, data: data[index]! })) }, { wasmPaths: '/ort/' });
+  await event('decoder', { graphCapture: decoder.graphCapture });
   return { decoder, vocab };
 }
 

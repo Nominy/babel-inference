@@ -97,11 +97,17 @@ export interface Lfm3TextDecoderDeclaration {
   readonly wholeRowMaxSeconds?: number;
   /** Lossless speculative decoding with CTC-text drafts (lfm3-merges.bin tokenizes them); absent = token-by-token. */
   readonly speculative?: { readonly merges: string; readonly maxDraftTokens: number; readonly maxRunTokens: number };
+  /** Static KV geometry of the graph-capture decoder graph: global-attention caches hold `maxPositions` positions,
+   * sliding-window layers a ring of `localWindow` slots (the window size baked into the graph). */
+  readonly staticKv: Lfm3StaticKv;
 }
 
+export interface Lfm3StaticKv { readonly maxPositions: number; readonly localWindow: number }
+
 /** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData,
- * [encoder: { patch, patchIndex, sidecar }], [wholeRowMaxSeconds], [speculative: { merges, maxDraftTokens (1-64),
- * maxRunTokens (2-65) }] } }`; every named file must be a bundle file (`files`: manifest paths, already validated as safe). */
+ * staticKv: { maxPositions (256-16384), localWindow (1-maxPositions) }, [encoder: { patch, patchIndex, sidecar }],
+ * [wholeRowMaxSeconds], [speculative: { merges, maxDraftTokens (1-64), maxRunTokens (2-65) }] } }`; every named file
+ * must be a bundle file (`files`: manifest paths, already validated as safe). */
 export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
   const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
   const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
@@ -109,11 +115,14 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
   const encoder = llm.encoder === undefined ? undefined : section(llm.encoder, `${LFM3_TEXT_DECODER_PATH} llm.encoder`);
   const wholeRow = llm.wholeRowMaxSeconds;
   const speculative = llm.speculative === undefined ? undefined : section(llm.speculative, `${LFM3_TEXT_DECODER_PATH} llm.speculative`);
+  const staticKv = section(llm.staticKv, `${LFM3_TEXT_DECODER_PATH} llm.staticKv`);
   const bounded = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= max;
   if (document.schema !== LFM3_TEXT_DECODER_SCHEMA || (document.default !== 'llm' && document.default !== 'ctc') ||
       typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
       !Number.isSafeInteger(llm.requiredBufferBytes) || (llm.requiredBufferBytes as number) <= 0 ||
       !externalData || externalData.some(item => typeof item.path !== 'string' || !/^[^\\/]+$/.test(item.path) || !bundled(item.file)) ||
+      !bounded(staticKv.maxPositions, 16384) || (staticKv.maxPositions as number) < 256 ||
+      !bounded(staticKv.localWindow, staticKv.maxPositions as number) ||
       (encoder && (encoder.patch !== LFM3_LLM_ENCODER_PATCH_PATH || encoder.patchIndex !== LFM3_LLM_ENCODER_PATCH_INDEX_PATH ||
         encoder.sidecar !== LFM3_LLM_ENCODER_SIDECAR_PATH || !bundled(encoder.patch) || !bundled(encoder.patchIndex) ||
         !bundled(encoder.sidecar))) ||
@@ -126,6 +135,7 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
   return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
     requiredBufferBytes: llm.requiredBufferBytes as number,
     externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))),
+    staticKv: Object.freeze({ maxPositions: staticKv.maxPositions as number, localWindow: staticKv.localWindow as number }),
     ...encoder ? { encoder: Object.freeze({ patch: encoder.patch as string, patchIndex: encoder.patchIndex as string,
       sidecar: encoder.sidecar as string }) } : {},
     ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {},
@@ -293,6 +303,8 @@ export interface Lfm3DecoderSource {
    * under the location the graph records. */
   readonly graph: ArrayBuffer;
   readonly externalData: readonly { readonly path: string; readonly data: ArrayBuffer }[];
+  /** Static KV geometry the graph was built for (text-decoder.json llm.staticKv). */
+  readonly staticKv: Lfm3StaticKv;
 }
 
 export interface Lfm3DecoderOptions {
@@ -401,6 +413,8 @@ export interface Lfm3Generation {
 export interface Lfm3Decoder {
   readonly assets: Lfm3TextAssets;
   readonly detokenizer: Lfm3Detokenizer;
+  /** Whether decode runs replay ORT graph captures (false: the adapter refused capture; same graph, uncaptured). */
+  readonly graphCapture: boolean;
   audioTokenCount(samples: number): number;
   promptIds(audioTokens: number): number[];
   maxNewTokens(durationSeconds: number): number;

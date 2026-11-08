@@ -119,7 +119,8 @@ test('CTC drafter: sentence case, partial words, punctuation and tags', () => {
 
 test('text decoder declarations: speculative settings are bundled and bounded', () => {
   const llm = { precision: 'q8f16', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
-    requiredBufferBytes: 1, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }] };
+    requiredBufferBytes: 1, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }],
+    staticKv: { maxPositions: 4096, localWindow: 256 } };
   const files = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file, LFM3_MERGES_PATH]);
   const parse = (speculative: unknown, bundle = files) =>
     parseLfm3TextDecoderDeclaration({ schema: 'babel-lfm3-text-decoder-v1', default: 'llm', llm: { ...llm, speculative } }, bundle);

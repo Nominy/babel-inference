@@ -5,7 +5,9 @@ import { createLfm3Decoder } from '@nominy/babel-lfm3/runtime';
 import { adapterInfo, download, event, post, stopRequested, tokenReporter } from './page-common';
 
 interface ParityClip { name: string; rows: number; durationSeconds: number; file: string; sha256: string }
-interface ParityConfig { clips: ParityClip[]; warmup: ParityClip | null; graph: string; externalData: { path: string; url: string }[] }
+/** `graph`: a static-KV graph (make_lfm3_capture_graph.py --static-kv) with its `staticKv` geometry. */
+interface ParityConfig { clips: ParityClip[]; warmup: ParityClip | null; graph: string; externalData: { path: string; url: string }[];
+  staticKv: { maxPositions: number; localWindow: number } }
 
 try {
   const config: ParityConfig = await (await fetch('/config.json')).json(); // written by run-lfm3-parity.mjs
@@ -16,7 +18,7 @@ try {
     download(config.graph, 'graph'), ...config.externalData.map(file => download(file.url, file.path))]);
   const fetchMs = performance.now() - t0;
   const externalData = config.externalData.map((file, index) => ({ path: file.path, data: data[index] }));
-  const decoder = await createLfm3Decoder({ textAssets, vocab, graph, externalData }, { wasmPaths: '/ort/' });
+  const decoder = await createLfm3Decoder({ textAssets, vocab, graph, externalData, staticKv: config.staticKv }, { wasmPaths: '/ort/' });
   const createMs = performance.now() - t0 - fetchMs;
   await event('session', { fetchMs: Math.round(fetchMs), createMs: Math.round(createMs) });
   const controller = new AbortController();

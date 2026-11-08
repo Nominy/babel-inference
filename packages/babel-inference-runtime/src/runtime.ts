@@ -139,7 +139,8 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   let lfm3DraftEncoderPromise: Promise<Lfm3BpeEncoder> | null = null;
   /** This pipeline's LLM decoder runs, reported in its execution diagnostic. */
   let pipelineTextDecoder: { declaration: TextDecoderDeclaration; runs: number; stopped: number; lengthLimited: number;
-    generatedTokens: number; prefillMs: number; decodeMs: number; decodeRuns: number; draftedTokens: number; acceptedTokens: number } | null = null;
+    generatedTokens: number; prefillMs: number; decodeMs: number; decodeRuns: number; draftedTokens: number; acceptedTokens: number;
+    graphCapture: boolean } | null = null;
   let currentVerification: LocalModelVerification | null = null;
   let textResourcesPromise: Promise<E2ETextResources> | null = null;
   const sessionPromises = new Map<GraphKey, Promise<Session>>();
@@ -459,7 +460,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         bytes.push(await cachedArrayBuffer(file));
       }
       emitInferenceProgress(activePipelineCallbacks, { phase: 'loading-text-decoder', model: declaration.graph, completed: files.length, total: files.length + 1, unit: 'files' });
-      const decoder = await createLfm3Decoder({ textAssets: bytes[0]!, vocab: bytes[1]!, graph: bytes[2]!,
+      const decoder = await createLfm3Decoder({ textAssets: bytes[0]!, vocab: bytes[1]!, graph: bytes[2]!, staticKv: declaration.staticKv,
         externalData: declaration.externalData.map((item, index) => ({ path: item.path, data: bytes[3 + index]! })) },
       { wasmPaths: dependencies.getLfm3WasmPaths() });
       emitInferenceProgress(activePipelineCallbacks, { phase: 'loading-text-decoder', model: declaration.graph, completed: files.length + 1, total: files.length + 1, unit: 'files' });
@@ -975,6 +976,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         pipelineTextDecoder.decodeRuns += generation.timings.decodeRuns;
         pipelineTextDecoder.draftedTokens += generation.timings.draftedTokens;
         pipelineTextDecoder.acceptedTokens += generation.timings.acceptedTokens;
+        pipelineTextDecoder.graphCapture = decoder.graphCapture;
       }
       if (generation.text) texts.push(generation.text);
       pieces.push({ startSample: row.startSample + start, endSample: row.startSample + end, generatedTokens: generation.ids.length,
@@ -1063,7 +1065,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
 
   function startTextDecoderDiagnostic(declaration: TextDecoderDeclaration | null): void {
     pipelineTextDecoder = declaration ? { declaration, runs: 0, stopped: 0, lengthLimited: 0, generatedTokens: 0,
-      prefillMs: 0, decodeMs: 0, decodeRuns: 0, draftedTokens: 0, acceptedTokens: 0 } : null;
+      prefillMs: 0, decodeMs: 0, decodeRuns: 0, draftedTokens: 0, acceptedTokens: 0, graphCapture: false } : null;
   }
 
   function requireBundleIdentity(): string {
@@ -1142,6 +1144,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         runs: pipelineTextDecoder.runs, stopped: pipelineTextDecoder.stopped, lengthLimited: pipelineTextDecoder.lengthLimited,
         generatedTokens: pipelineTextDecoder.generatedTokens, prefillMs: pipelineTextDecoder.prefillMs, decodeMs: pipelineTextDecoder.decodeMs,
         decodeRuns: pipelineTextDecoder.decodeRuns, draftedTokens: pipelineTextDecoder.draftedTokens, acceptedTokens: pipelineTextDecoder.acceptedTokens,
+        graphCapture: pipelineTextDecoder.graphCapture,
         decodeTokensPerSecond: pipelineTextDecoder.decodeMs > 0 ? pipelineTextDecoder.generatedTokens / (pipelineTextDecoder.decodeMs / 1000) : null }) } : {},
       verification: currentVerification ? Object.freeze({ ...currentVerification }) : null,
       audioInputs: Object.freeze([...pipelineAudioInputs]),

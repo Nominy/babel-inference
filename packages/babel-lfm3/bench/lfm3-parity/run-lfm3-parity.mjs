@@ -99,8 +99,10 @@ try {
     if (pending.length === 0) return;
     const smallest = [...features.clips].sort((a, b) => a.rows - b.rows)[0];
     // Warm-up: the smallest clip at the minimum cap (16 tokens) compiles shaders before the timed clips.
+    // The static-KV runtime needs a make_lfm3_capture_graph.py --static-kv graph (geometry as in text-decoder.json).
     const config = { clips: pending, warmup: { ...smallest, durationSeconds: 0 }, graph: '/model/onnx/decoder_q4f16.onnx',
-      externalData: [{ path: 'decoder_q4f16.onnx_data', url: '/model/onnx/decoder_q4f16.onnx_data' }] };
+      externalData: [{ path: 'decoder_q4f16.onnx_data', url: '/model/onnx/decoder_q4f16.onnx_data' }],
+      staticKv: { maxPositions: 4096, localWindow: 256 } };
     const clipName = url => {
       const name = url.searchParams.get('clip') ?? '';
       if (!features.clips.some(clip => clip.name === name)) throw new Error(`unknown clip ${name}`);
