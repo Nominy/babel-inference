@@ -14,12 +14,13 @@ import { polishRowText } from '@nominy/babel-inference-core/policy/polish';
 import { E2E_CTC_TARGETS_PATH, assertE2ETargetEncoderMatches, createE2ETargetEncoder, type E2ETargetEncoder } from '@nominy/babel-inference-core/e2e-encode';
 import { LFM3_HIDDEN_SIZE, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_PATCH_INDEX_PATH, LFM3_LLM_ENCODER_PATCH_PATH,
   LFM3_LLM_ENCODER_SIDECAR_PATH, LFM3_TEXT_DECODER_PATH, applyLfm3GraphPatch, parseLfm3GraphPatchIndex,
-  parseLfm3TextDecoderDeclaration, type Lfm3Decoder, type Lfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
+  parseLfm3TextDecoderDeclaration, type Lfm3Decoder, type Lfm3Speculation, type Lfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
 import { createLfm3Decoder } from '@nominy/babel-lfm3/runtime';
+import { Lfm3BpeEncoder, Lfm3CtcDrafter } from '@nominy/babel-lfm3/draft';
 import type { E2ETextResources } from '@nominy/babel-inference-core/e2e-numerals';
 import { loadTypeScriptMorphology } from '@nominy/babel-inference-core/morphology-resources';
 import {
-  E2E_ARCHITECTURE, SAMPLE_RATE, assembleLane, createE2EModel, hydrateE2ETiming, laneSignature, llmRowChunk, renderLaneInterval, renderLaneSegment,
+  E2E_ARCHITECTURE, SAMPLE_RATE, assembleLane, createE2EModel, ctcGreedyText, hydrateE2ETiming, laneSignature, llmRowChunk, renderLaneInterval, renderLaneSegment,
   renderTimingRows, timingRowChunk, type CachedLane, type DecodedChunk, type DecodedLlmChunk, type E2EModel, type E2ERecordProvenance,
   type E2ERuntimeSidecar
 } from '@nominy/babel-inference-core/e2e-record';
@@ -135,9 +136,10 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   let e2eSearchPromise: Promise<{ lm: E2ELanguageModel; params: E2ELmSearchParams }> | null = null;
   let textDecoderPromise: Promise<TextDecoderDeclaration | null> | null = null;
   let lfm3DecoderPromise: Promise<Lfm3Decoder> | null = null;
+  let lfm3DraftEncoderPromise: Promise<Lfm3BpeEncoder> | null = null;
   /** This pipeline's LLM decoder runs, reported in its execution diagnostic. */
   let pipelineTextDecoder: { declaration: TextDecoderDeclaration; runs: number; stopped: number; lengthLimited: number;
-    generatedTokens: number; prefillMs: number; decodeMs: number; decodeRuns: number } | null = null;
+    generatedTokens: number; prefillMs: number; decodeMs: number; decodeRuns: number; draftedTokens: number; acceptedTokens: number } | null = null;
   let currentVerification: LocalModelVerification | null = null;
   let textResourcesPromise: Promise<E2ETextResources> | null = null;
   const sessionPromises = new Map<GraphKey, Promise<Session>>();
@@ -466,6 +468,14 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     return lfm3DecoderPromise;
   }
 
+  /** Tokenizer of speculative drafts: the decoder vocab and the declared merge table. */
+  function getLfm3DraftEncoder(declaration: TextDecoderDeclaration & { speculative: NonNullable<TextDecoderDeclaration['speculative']> }): Promise<Lfm3BpeEncoder> {
+    lfm3DraftEncoderPromise ??= Promise.all([cachedArrayBuffer(declaration.vocab), cachedArrayBuffer(declaration.speculative.merges)])
+      .then(([vocab, merges]) => new Lfm3BpeEncoder(vocab, merges))
+      .catch(error => { lfm3DraftEncoderPromise = null; throw error; });
+    return lfm3DraftEncoderPromise;
+  }
+
   async function getTextResources(): Promise<E2ETextResources> {
     textResourcesPromise ??= (async () => {
       emitInferenceProgress(activePipelineCallbacks, { phase: 'loading-text-resources', completed: 0, total: 1, unit: 'resources' });
@@ -522,7 +532,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     asrFrontend?.dispose(); asrFrontend = null;
     const pending = [...sessionPromises.values()], decoder = lfm3DecoderPromise;
     sessionPromises.clear();
-    lfm3DecoderPromise = null;
+    lfm3DecoderPromise = null; lfm3DraftEncoderPromise = null;
     await Promise.all([...pending.map(async promise => { try { await (await promise).release(); } catch { /* Failed initialization owns no session. */ } }),
       (async () => { try { await (await decoder)?.release(); } catch { /* Failed initialization owns no decoder. */ } })()]);
   }
@@ -935,16 +945,26 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const encoderModel = declaration.encoder ? await getLlmEncoderModel() : model;
     const wholeRowSamples = declaration.wholeRowMaxSeconds === undefined ? undefined : Math.floor(declaration.wholeRowMaxSeconds * SAMPLE_RATE);
     const samples = own.raw.subarray(row.startSample, row.endSample), texts: string[] = [], pieces: L0LlmChunk['pieces'] = [];
+    const speculative = declaration.speculative;
+    const draftEncoder = speculative ? await getLfm3DraftEncoder({ ...declaration, speculative }) : null;
     for (const [start, end] of llmRowPieces(samples, row.endSample - row.startSample, SAMPLE_RATE, wholeRowSamples)) {
       activePipelineSignal?.throwIfAborted();
       const piece = llmPieceAudio(samples, start, end), seconds = piece.length / SAMPLE_RATE, total = decoder.maxNewTokens(seconds);
       const embeddings = await runEncoderEmbeddings(await prepareAsrFeatures(piece), decoder.audioTokenCount(piece.length), encoderModel, encoderKey);
+      // Speculative drafts: the piece's greedy CTC text from the lane's cached scores (lossless; speed only).
+      let speculation: Lfm3Speculation | undefined;
+      if (speculative && draftEncoder) {
+        const [first, last] = rowFrameSpan({ ...row, startSample: row.startSample + start, endSample: row.startSample + end }, own.frames);
+        const drafter = new Lfm3CtcDrafter(ctcGreedyText(own.logProbs, model, first, last), draftEncoder);
+        speculation = { draft: (text, maxTokens) => drafter.draft(text, maxTokens), maxDraftTokens: speculative.maxDraftTokens,
+          maxRunTokens: speculative.maxRunTokens };
+      }
       const progress = (completed: number, phaseCompleted = false) => emitInferenceProgress(callbacks, { phase: 'row-llm', model: 'lfm3',
         lane: own.lane, clip: segmentIndex + 1, completed, total, unit: 'generated tokens', phaseCompleted });
       progress(0);
       // The ORT 1.30 decoder shares the GPU admission queue with the JSEP graphs and enhancement.
       const generation = await runExclusiveGpuInference(() => decoder.generate(embeddings, seconds,
-        { signal: activePipelineSignal, onToken: token => progress(token.index + 1) }));
+        { signal: activePipelineSignal, onToken: token => progress(token.index + 1), speculation }));
       progress(generation.ids.length, true);
       if (pipelineTextDecoder) {
         pipelineTextDecoder.runs++;
@@ -953,6 +973,8 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         pipelineTextDecoder.prefillMs += generation.timings.prefillMs;
         pipelineTextDecoder.decodeMs += generation.timings.decodeMs;
         pipelineTextDecoder.decodeRuns += generation.timings.decodeRuns;
+        pipelineTextDecoder.draftedTokens += generation.timings.draftedTokens;
+        pipelineTextDecoder.acceptedTokens += generation.timings.acceptedTokens;
       }
       if (generation.text) texts.push(generation.text);
       pieces.push({ startSample: row.startSample + start, endSample: row.startSample + end, generatedTokens: generation.ids.length,
@@ -1041,7 +1063,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
 
   function startTextDecoderDiagnostic(declaration: TextDecoderDeclaration | null): void {
     pipelineTextDecoder = declaration ? { declaration, runs: 0, stopped: 0, lengthLimited: 0, generatedTokens: 0,
-      prefillMs: 0, decodeMs: 0, decodeRuns: 0 } : null;
+      prefillMs: 0, decodeMs: 0, decodeRuns: 0, draftedTokens: 0, acceptedTokens: 0 } : null;
   }
 
   function requireBundleIdentity(): string {
@@ -1119,7 +1141,8 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         precision: pipelineTextDecoder.declaration.precision, requiredBufferBytes: pipelineTextDecoder.declaration.requiredBufferBytes,
         runs: pipelineTextDecoder.runs, stopped: pipelineTextDecoder.stopped, lengthLimited: pipelineTextDecoder.lengthLimited,
         generatedTokens: pipelineTextDecoder.generatedTokens, prefillMs: pipelineTextDecoder.prefillMs, decodeMs: pipelineTextDecoder.decodeMs,
-        decodeTokensPerSecond: pipelineTextDecoder.decodeMs > 0 ? pipelineTextDecoder.decodeRuns / (pipelineTextDecoder.decodeMs / 1000) : null }) } : {},
+        decodeRuns: pipelineTextDecoder.decodeRuns, draftedTokens: pipelineTextDecoder.draftedTokens, acceptedTokens: pipelineTextDecoder.acceptedTokens,
+        decodeTokensPerSecond: pipelineTextDecoder.decodeMs > 0 ? pipelineTextDecoder.generatedTokens / (pipelineTextDecoder.decodeMs / 1000) : null }) } : {},
       verification: currentVerification ? Object.freeze({ ...currentVerification }) : null,
       audioInputs: Object.freeze([...pipelineAudioInputs]),
       placementAudit: Object.freeze({ method: 'source-nodes-and-webgpu-dispatch-profile', auditScope: 'every-run', subsequentRuns: 'profiled',

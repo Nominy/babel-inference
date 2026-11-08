@@ -4,6 +4,8 @@
 // penalty, max_new_tokens = int(16 + 12 * seconds), text = skip-special decode stripped of surrounding whitespace.
 // The pure helpers (assets, prompt layout, audio token count, prefill chunking, argmax, detokenizer) import no ORT.
 
+import { LFM3_MERGES_PATH } from './draft.js';
+
 export const LFM3_TEXT_ASSETS_SCHEMA = 'babel-lfm3-text-assets-v1';
 /** Row width of audio_features ([N, 2048] float32, one row per `<|audio|>` placeholder). */
 export const LFM3_HIDDEN_SIZE = 2048;
@@ -93,17 +95,21 @@ export interface Lfm3TextDecoderDeclaration {
   readonly encoder?: { readonly patch: string; readonly patchIndex: string; readonly sidecar: string };
   /** Rows up to this length run through the LLM whole; absent = the 20 s piece limit. */
   readonly wholeRowMaxSeconds?: number;
+  /** Lossless speculative decoding with CTC-text drafts (lfm3-merges.bin tokenizes them); absent = token-by-token. */
+  readonly speculative?: { readonly merges: string; readonly maxDraftTokens: number; readonly maxRunTokens: number };
 }
 
 /** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData,
- * [encoder: { patch, patchIndex, sidecar }], [wholeRowMaxSeconds] } }`; every named file must be a bundle file (`files`:
- * manifest paths, already validated as safe). */
+ * [encoder: { patch, patchIndex, sidecar }], [wholeRowMaxSeconds], [speculative: { merges, maxDraftTokens (1-64),
+ * maxRunTokens (2-65) }] } }`; every named file must be a bundle file (`files`: manifest paths, already validated as safe). */
 export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
   const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
   const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
   const externalData = Array.isArray(llm.externalData) ? llm.externalData.map(item => section(item, 'externalData item')) : null;
   const encoder = llm.encoder === undefined ? undefined : section(llm.encoder, `${LFM3_TEXT_DECODER_PATH} llm.encoder`);
   const wholeRow = llm.wholeRowMaxSeconds;
+  const speculative = llm.speculative === undefined ? undefined : section(llm.speculative, `${LFM3_TEXT_DECODER_PATH} llm.speculative`);
+  const bounded = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= max;
   if (document.schema !== LFM3_TEXT_DECODER_SCHEMA || (document.default !== 'llm' && document.default !== 'ctc') ||
       typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
       !Number.isSafeInteger(llm.requiredBufferBytes) || (llm.requiredBufferBytes as number) <= 0 ||
@@ -112,7 +118,9 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
         encoder.sidecar !== LFM3_LLM_ENCODER_SIDECAR_PATH || !bundled(encoder.patch) || !bundled(encoder.patchIndex) ||
         !bundled(encoder.sidecar))) ||
       (wholeRow !== undefined && (typeof wholeRow !== 'number' || !Number.isFinite(wholeRow) || wholeRow <= 20 ||
-        wholeRow > LFM3_MAX_WHOLE_ROW_SECONDS))) {
+        wholeRow > LFM3_MAX_WHOLE_ROW_SECONDS)) ||
+      (speculative && (speculative.merges !== LFM3_MERGES_PATH || !bundled(speculative.merges) ||
+        !bounded(speculative.maxDraftTokens, 64) || !bounded(speculative.maxRunTokens, 65) || speculative.maxRunTokens === 1))) {
     throw new Error(`${LFM3_TEXT_DECODER_PATH} is unsupported or names files missing from the model bundle.`);
   }
   return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
@@ -120,7 +128,9 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
     externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))),
     ...encoder ? { encoder: Object.freeze({ patch: encoder.patch as string, patchIndex: encoder.patchIndex as string,
       sidecar: encoder.sidecar as string }) } : {},
-    ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {} });
+    ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {},
+    ...speculative ? { speculative: Object.freeze({ merges: speculative.merges as string, maxDraftTokens: speculative.maxDraftTokens as number,
+      maxRunTokens: speculative.maxRunTokens as number }) } : {} });
 }
 
 export interface Lfm3GraphPatchIndex {
@@ -299,12 +309,78 @@ export interface Lfm3Token {
   readonly text: string;
 }
 
+/** Lossless speculative decoding: draft tokens are verified in one run and only the tokens greedy decoding would
+ * select are kept, so the generation is greedy decoding's (up to kernel rounding: ORT WebGPU reduces norms in a
+ * different order for multi-token runs); drafts change the number of decoder runs only. */
+export interface Lfm3Speculation {
+  /** Draft token ids continuing `text` (the untrimmed decode of the tokens generated so far); at most `maxTokens`. */
+  readonly draft: (text: string, maxTokens: number) => readonly number[];
+  /** Most draft tokens verified per run. */
+  readonly maxDraftTokens: number;
+  /** Most tokens fed per run (pending + draft). ORT WebGPU 1.30 runs q8 MatMulNBits with a 32-row tiled kernel from
+   * 4 rows on (about 10x the small-M kernel's time), so 3 keeps verification as cheap as one-token decoding. */
+  readonly maxRunTokens: number;
+}
+
+/** One decoder run of the speculative loop: the greedy token after each of the last `keep` fed positions. The caller
+ * adopts the run's cache with `commit` or drops it with `discard` (exactly one of them). */
+export interface Lfm3VerifyRun {
+  readonly selected: ArrayLike<number>;
+  commit(): void;
+  discard(): void;
+}
+
+/** Speculative greedy decoding after the first token (`ids` = [first], already emitted). `position` tokens (the prompt)
+ * are in the committed cache; `pending` were decided but not committed (the newest token is always last). Each run
+ * feeds pending + draft (at most `maxRunTokens`) and keeps logits at the last pending and every draft position: row i
+ * predicts the token after draft[i - 1], so the matching draft prefix plus the model's own next token are exactly greedy
+ * decoding's tokens. Full acceptance commits the run's cache; otherwise the committed cache stays and the accepted tokens
+ * are re-fed next run (the conv state cannot be rolled back). A run without room for a draft commits the pending
+ * tokens. Pending never exceeds `maxRunTokens`: after a partial acceptance it is at most the run's size.
+ * `emit` records a token and returns whether to continue; `text` is the decode of the tokens emitted so far. */
+export async function lfm3Speculate(ids: readonly number[], promptTokens: number, maxNewTokens: number, speculation: Lfm3Speculation,
+  text: () => string, emit: (token: number) => boolean, run: (tokens: readonly number[], position: number, keep: number) => Promise<Lfm3VerifyRun>,
+  signal?: AbortSignal): Promise<{ runs: number; drafted: number; accepted: number }> {
+  let position = promptTokens, pending = [ids[ids.length - 1]!], runs = 0, drafted = 0, accepted = 0, going = ids.length < maxNewTokens;
+  while (going) {
+    if (signal?.aborted) throw signal.reason ?? new DOMException('LFM3 generation aborted.', 'AbortError');
+    const limit = Math.min(speculation.maxDraftTokens, speculation.maxRunTokens - pending.length, maxNewTokens - ids.length - 1);
+    const draft = limit > 0 ? speculation.draft(text(), limit).slice(0, limit) : [];
+    const verified = await run([...pending, ...draft], position, draft.length + 1);
+    runs++;
+    let matched = 0;
+    while (matched < draft.length && verified.selected[matched] === draft[matched]) matched++;
+    drafted += draft.length;
+    accepted += matched;
+    const full = matched === draft.length;
+    if (full) {
+      verified.commit();
+      position += pending.length + draft.length;
+      pending = [];
+    } else {
+      verified.discard();
+    }
+    // Accepted draft tokens are in the committed cache after full acceptance; otherwise they are re-fed.
+    for (let i = 0; i < matched && going; i++) {
+      going = emit(draft[i]!);
+      if (!full) pending.push(draft[i]!);
+    }
+    if (going) {
+      going = emit(verified.selected[matched]!);
+      pending.push(verified.selected[matched]!);
+    }
+  }
+  return { runs, drafted, accepted };
+}
+
 export interface Lfm3GenerateOptions {
   readonly signal?: AbortSignal;
   readonly onToken?: (token: Lfm3Token) => void;
   /** Diagnostics (parity harness): the raw last-position logits (before suppression) from which generated position
-   * `index` is selected; a fresh array per step that callers may keep but must not modify. */
+   * `index` is selected; a fresh array per step that callers may keep but must not modify. Not combined with
+   * `speculation`. */
   readonly onLogits?: (logits: Float32Array, index: number) => void;
+  readonly speculation?: Lfm3Speculation;
 }
 
 export interface Lfm3Generation {
@@ -317,7 +393,9 @@ export interface Lfm3Generation {
   readonly promptTokens: number;
   readonly audioTokens: number;
   readonly maxNewTokens: number;
-  readonly timings: { readonly prefillMs: number; readonly prefillRuns: number; readonly decodeMs: number; readonly decodeRuns: number };
+  readonly timings: { readonly prefillMs: number; readonly prefillRuns: number; readonly decodeMs: number; readonly decodeRuns: number;
+    /** Speculative runs only: draft tokens verified and accepted. */
+    readonly draftedTokens: number; readonly acceptedTokens: number };
 }
 
 export interface Lfm3Decoder {

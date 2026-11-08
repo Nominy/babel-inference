@@ -10,6 +10,10 @@
       "types": "./src/helpers.ts",
       "default": "./src/helpers.ts"
     },
+    "./draft": {
+      "types": "./src/draft.ts",
+      "default": "./src/draft.ts"
+    },
     "./runtime": {
       "types": "./src/runtime.ts",
       "default": "./src/runtime.ts"

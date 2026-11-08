@@ -3,6 +3,8 @@
 const WORKGROUP_SIZE = 256;
 const MAX_WORKGROUPS = 256;
 const NO_TOKEN = 0xffffffff;
+/** Per-row token slot: storage binding offsets must be 256-byte aligned. */
+const TOKEN_STRIDE = 256;
 
 // Compare the stored IEEE-754 words, not shader floats: implementations may flush
 // subnormals or canonicalize NaNs. ±0 compare equal, every NaN beats every number,
@@ -77,6 +79,7 @@ fn reduce_partials(@builtin(local_invocation_index) lane: u32) {
 
 interface ReductionBuffers {
   readonly width: number;
+  readonly rows: number;
   readonly groups: number;
   readonly suppressed: GPUBuffer;
   readonly partials: GPUBuffer;
@@ -113,7 +116,7 @@ export class Lfm3GpuGreedy {
     return new Lfm3GpuGreedy(device, layout, first, second);
   }
 
-  #allocate(suppress: Uint8Array): ReductionBuffers {
+  #allocate(suppress: Uint8Array, rows: number): ReductionBuffers {
     const buffers: GPUBuffer[] = [];
     const create = (descriptor: GPUBufferDescriptor) => {
       const buffer = this.device.createBuffer(descriptor);
@@ -127,9 +130,9 @@ export class Lfm3GpuGreedy {
       new Uint32Array(suppressed.getMappedRange()).set(suppress);
       suppressed.unmap();
       const partials = create({ label: 'LFM3 greedy partials', size: groups * 8, usage: GPUBufferUsage.STORAGE });
-      const token = create({ label: 'LFM3 greedy token', size: 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-      const readback = create({ label: 'LFM3 greedy readback', size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      return { width: suppress.length, groups, suppressed, partials, token, readback };
+      const token = create({ label: 'LFM3 greedy tokens', size: rows * TOKEN_STRIDE, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+      const readback = create({ label: 'LFM3 greedy readback', size: rows * TOKEN_STRIDE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      return { width: suppress.length, rows, groups, suppressed, partials, token, readback };
     } catch (error) {
       for (const buffer of buffers) buffer.destroy();
       throw error;
@@ -137,9 +140,18 @@ export class Lfm3GpuGreedy {
   }
 
   async select(logits: GPUBuffer, suppress: Uint8Array): Promise<number> {
+    return (await this.selectRows(logits, 1, suppress))[0]!;
+  }
+
+  /** Greedy token of each of `rows` consecutive logits rows ([rows, width] float32, row-major) in one submission. */
+  async selectRows(logits: GPUBuffer, rows: number, suppress: Uint8Array): Promise<Uint32Array> {
     if (this.#disposed) throw new Error('The LFM3 GPU greedy reducer was released.');
     if (this.#buffers && this.#buffers.width !== suppress.length) throw new Error('LFM3 logits width changed between runs.');
     if (suppress.length === 0) throw new Error('LFM3 logits have no selectable token.');
+    if (!Number.isSafeInteger(rows) || rows < 1) throw new RangeError('LFM3 greedy selection needs at least one logits row.');
+    const rowBytes = suppress.length * 4;
+    if (rows > 1 && rowBytes % TOKEN_STRIDE !== 0) throw new Error('LFM3 logits rows are not 256-byte aligned for multi-row selection.');
+    if (this.#buffers && this.#buffers.rows < rows) this.#destroyBuffers();
     const device = this.device;
     // Invalid GPU commands must reject, not leave a zero/stale token in readback.
     // Pop synchronously after submission so these scopes never span another ORT run.
@@ -148,22 +160,24 @@ export class Lfm3GpuGreedy {
     let submissionError: unknown;
     device.pushErrorScope('internal');
     try {
-      const buffers = this.#buffers ??= this.#allocate(suppress);
-      const bindGroup = device.createBindGroup({ layout: this.layout, entries: [
-        { binding: 0, resource: { buffer: logits, size: buffers.width * 4 } },
-        { binding: 1, resource: { buffer: buffers.suppressed } },
-        { binding: 2, resource: { buffer: buffers.partials } },
-        { binding: 3, resource: { buffer: buffers.token } }
-      ] });
+      const buffers = this.#buffers ??= this.#allocate(suppress, rows);
       const encoder = device.createCommandEncoder({ label: 'LFM3 greedy selection' });
       const pass = encoder.beginComputePass();
-      pass.setBindGroup(0, bindGroup);
-      pass.setPipeline(this.first);
-      pass.dispatchWorkgroups(buffers.groups);
-      pass.setPipeline(this.second);
-      pass.dispatchWorkgroups(1);
+      // Dispatches of one pass run in order, so every row may reuse the partials buffer.
+      for (let row = 0; row < rows; row++) {
+        pass.setBindGroup(0, device.createBindGroup({ layout: this.layout, entries: [
+          { binding: 0, resource: { buffer: logits, offset: row * rowBytes, size: rowBytes } },
+          { binding: 1, resource: { buffer: buffers.suppressed } },
+          { binding: 2, resource: { buffer: buffers.partials } },
+          { binding: 3, resource: { buffer: buffers.token, offset: row * TOKEN_STRIDE, size: 4 } }
+        ] }));
+        pass.setPipeline(this.first);
+        pass.dispatchWorkgroups(buffers.groups);
+        pass.setPipeline(this.second);
+        pass.dispatchWorkgroups(1);
+      }
       pass.end();
-      encoder.copyBufferToBuffer(buffers.token, 0, buffers.readback, 0, 4);
+      encoder.copyBufferToBuffer(buffers.token, 0, buffers.readback, 0, rows * TOKEN_STRIDE);
       device.queue.submit([encoder.finish()]);
     } catch (error) {
       submissionError = error;
@@ -172,23 +186,24 @@ export class Lfm3GpuGreedy {
     const validation = device.popErrorScope();
     const allocation = device.popErrorScope();
     const readback = this.#buffers?.readback;
-    let selected: number;
+    const selected = new Uint32Array(rows);
     try {
       const [, internalError, validationError, allocationError] = await Promise.all([
-        submissionError === undefined && readback ? readback.mapAsync(GPUMapMode.READ) : Promise.resolve(),
+        submissionError === undefined && readback ? readback.mapAsync(GPUMapMode.READ, 0, rows * TOKEN_STRIDE) : Promise.resolve(),
         internal, validation, allocation
       ]);
       if (submissionError !== undefined) throw submissionError;
       const gpuError = internalError ?? validationError ?? allocationError;
       if (gpuError) throw new Error(`LFM3 GPU greedy selection failed: ${gpuError.message}`);
-      selected = new Uint32Array(readback!.getMappedRange())[0];
+      const words = new Uint32Array(readback!.getMappedRange(0, rows * TOKEN_STRIDE));
+      for (let row = 0; row < rows; row++) selected[row] = words[row * (TOKEN_STRIDE / 4)]!;
     } catch (error) {
       this.#destroyBuffers();
       throw error;
     } finally {
       if (readback?.mapState === 'mapped') readback.unmap();
     }
-    if (selected === NO_TOKEN) throw new Error('LFM3 logits have no selectable token.');
+    if (selected.includes(NO_TOKEN)) throw new Error('LFM3 logits have no selectable token.');
     return selected;
   }
 

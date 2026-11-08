@@ -4,7 +4,7 @@
 // penalty, max_new_tokens = int(16 + 12 * seconds), text = skip-special decode stripped of surrounding whitespace.
 import type * as Ort from './ort-webgpu.mjs';
 import { LFM3_HIDDEN_SIZE, Lfm3Detokenizer, lfm3AudioTokenCount, lfm3GreedyToken, lfm3MaxNewTokens,
-  lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask, parseLfm3TextAssets,
+  lfm3PrefillChunks, lfm3PromptIds, lfm3Speculate, lfm3SuppressMask, parseLfm3TextAssets,
   type Lfm3Decoder, type Lfm3DecoderOptions, type Lfm3DecoderSource, type Lfm3GenerateOptions, type Lfm3Generation } from './helpers.js';
 import { Lfm3GpuGreedy } from './gpu-greedy.js';
 
@@ -72,22 +72,36 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
   let released = false;
   let tail: Promise<unknown> = Promise.resolve();
 
-  async function run(feeds: Record<string, Ort.Tensor>, tokens: readonly number[], position: number, audio: Float32Array,
-    audioRows: number, download: boolean): Promise<Float32Array | Ort.Tensor> {
+  /** One decoder run from the cache in `feeds` (left untouched); `keep` = trailing positions with logits. */
+  async function forward(feeds: Record<string, Ort.Tensor>, tokens: readonly number[], position: number, audio: Float32Array,
+    audioRows: number, keep: number): Promise<{ logits: Ort.Tensor; presents: Record<string, Ort.Tensor> }> {
+    const keepTensor = keep === 1 ? keepLast : new ort.Tensor('int64', BigInt64Array.from([BigInt(keep)]), [1]);
     const result = await session.run({
       ...feeds,
       input_ids: new ort.Tensor('int64', BigInt64Array.from(tokens, BigInt), [1, tokens.length]),
       attention_mask: new ort.Tensor('int64', new BigInt64Array(position + tokens.length).fill(1n), [1, position + tokens.length]),
       position_ids: new ort.Tensor('int64', BigInt64Array.from(tokens, (_, i) => BigInt(position + i)), [1, tokens.length]),
       audio_features: new ort.Tensor('float32', audio, [audioRows, LFM3_HIDDEN_SIZE]),
-      audio_out_codes: noCodes, logits_to_keep: keepLast
+      audio_out_codes: noCodes, logits_to_keep: keepTensor
     }, fetches);
+    const presents: Record<string, Ort.Tensor> = {};
+    for (const name of caches) presents[name] = result[presentName(name)];
+    return { logits: result.logits, presents };
+  }
+
+  /** The run's caches become the committed cache. */
+  function commit(feeds: Record<string, Ort.Tensor>, presents: Record<string, Ort.Tensor>): void {
     for (const name of caches) {
       const previous = feeds[name];
-      feeds[name] = result[presentName(name)];
+      feeds[name] = presents[name];
       if (previous.location === 'gpu-buffer') previous.dispose();
     }
-    const logits = result.logits;
+  }
+
+  async function run(feeds: Record<string, Ort.Tensor>, tokens: readonly number[], position: number, audio: Float32Array,
+    audioRows: number, download: boolean): Promise<Float32Array | Ort.Tensor> {
+    const { logits, presents } = await forward(feeds, tokens, position, audio, audioRows, 1);
+    commit(feeds, presents);
     if (!download) return logits;
     try {
       return await logits.getData() as Float32Array;
@@ -96,7 +110,13 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
     }
   }
 
-  async function generateNow(audioFeatures: Float32Array, durationSeconds: number, { signal, onToken, onLogits }: Lfm3GenerateOptions): Promise<Lfm3Generation> {
+  async function generateNow(audioFeatures: Float32Array, durationSeconds: number,
+    { signal, onToken, onLogits, speculation }: Lfm3GenerateOptions): Promise<Lfm3Generation> {
+    if (speculation && onLogits) throw new Error('LFM3 speculative decoding does not report per-step logits.');
+    if (speculation && (!Number.isSafeInteger(speculation.maxDraftTokens) || speculation.maxDraftTokens < 1 ||
+        !Number.isSafeInteger(speculation.maxRunTokens) || speculation.maxRunTokens < 2)) {
+      throw new RangeError('LFM3 speculation needs a positive draft limit and room for at least two tokens per run.');
+    }
     if (released) throw new Error('The LFM3 decoder was released.');
     if (audioFeatures.length === 0 || audioFeatures.length % LFM3_HIDDEN_SIZE !== 0) {
       throw new RangeError(`LFM3 audio features must be N x ${LFM3_HIDDEN_SIZE} float32 values.`);
@@ -124,36 +144,75 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
       }
       const prefillMs = performance.now() - prefillStart, decodeStart = performance.now();
       const ids: number[] = [];
-      let stopId: number | null = null, decodeRuns = 0;
-      while (logits) {
-        const width = logits instanceof Float32Array ? logits.length : logits.size;
-        suppress ??= lfm3SuppressMask(assets.suppressIds, width);
-        if (suppress.length !== width) throw new Error('LFM3 logits width changed between runs.');
-        let token: number;
-        if (logits instanceof Float32Array) {
-          onLogits?.(logits, ids.length);
-          token = lfm3GreedyToken(logits, suppress);
-        } else {
-          const tensor = logits;
-          logits = null;
-          try {
-            if (tensor.type !== 'float32') throw new Error('LFM3 GPU greedy selection requires float32 logits.');
-            token = await gpuGreedy.select(tensor.gpuBuffer, suppress);
-          } finally {
-            tensor.dispose();
-          }
-        }
-        if (stopIds.has(token)) { stopId = token; break; }
+      let stopId: number | null = null, decodeRuns = 0, draftedTokens = 0, acceptedTokens = 0;
+      const emit = (token: number): boolean => {
+        if (stopIds.has(token)) { stopId = token; return false; }
         ids.push(token);
         onToken?.({ id: token, index: ids.length - 1, text: detokenizer.decode(ids) });
-        if (ids.length >= maxNewTokens) break;
-        throwIfAborted(signal);
-        logits = await run(feeds, [token], prompt.length + ids.length - 1, new Float32Array(0), 0, Boolean(onLogits));
-        decodeRuns++;
+        return ids.length < maxNewTokens;
+      };
+      // First token from the prefill logits.
+      const tensor = logits;
+      logits = null;
+      let first: number;
+      if (tensor instanceof Float32Array) {
+        suppress ??= lfm3SuppressMask(assets.suppressIds, tensor.length);
+        if (suppress.length !== tensor.length) throw new Error('LFM3 logits width changed between runs.');
+        onLogits?.(tensor, 0);
+        first = lfm3GreedyToken(tensor, suppress);
+      } else {
+        try {
+          if (!tensor || tensor.type !== 'float32') throw new Error('LFM3 GPU greedy selection requires float32 logits.');
+          suppress ??= lfm3SuppressMask(assets.suppressIds, tensor.size);
+          if (suppress.length !== tensor.size) throw new Error('LFM3 logits width changed between runs.');
+          first = await gpuGreedy.select(tensor.gpuBuffer, suppress);
+        } finally {
+          tensor?.dispose();
+        }
+      }
+      const mask = suppress!;
+      let going = emit(first);
+      if (!speculation) {
+        while (going) {
+          throwIfAborted(signal);
+          const next = await run(feeds, [ids[ids.length - 1]!], prompt.length + ids.length - 1, new Float32Array(0), 0, Boolean(onLogits));
+          decodeRuns++;
+          let token: number;
+          if (next instanceof Float32Array) {
+            onLogits?.(next, ids.length);
+            token = lfm3GreedyToken(next, mask);
+          } else {
+            try {
+              token = await gpuGreedy.select(next.gpuBuffer, mask);
+            } finally {
+              next.dispose();
+            }
+          }
+          going = emit(token);
+        }
+      } else if (going) {
+        const counts = await lfm3Speculate(ids, prompt.length, maxNewTokens, speculation, () => detokenizer.decode(ids), emit,
+          async (tokens, position, keep) => {
+            const { logits: verified, presents } = await forward(feeds, tokens, position, new Float32Array(0), 0, keep);
+            const drop = () => { for (const tensor of Object.values(presents)) tensor.dispose(); };
+            try {
+              if (verified.type !== 'float32') throw new Error('LFM3 GPU greedy selection requires float32 logits.');
+              const selected = await gpuGreedy.selectRows(verified.gpuBuffer, keep, mask);
+              return { selected, commit: () => commit(feeds, presents), discard: drop };
+            } catch (error) {
+              drop();
+              throw error;
+            } finally {
+              verified.dispose();
+            }
+          }, signal);
+        decodeRuns = counts.runs;
+        draftedTokens = counts.drafted;
+        acceptedTokens = counts.accepted;
       }
       return { ids, text: detokenizer.decode(ids).trim(), stoppedBy: stopId === null ? 'length' : 'stop', stopId,
         promptTokens: prompt.length, audioTokens, maxNewTokens,
-        timings: { prefillMs, prefillRuns: chunks.length, decodeMs: performance.now() - decodeStart, decodeRuns } };
+        timings: { prefillMs, prefillRuns: chunks.length, decodeMs: performance.now() - decodeStart, decodeRuns, draftedTokens, acceptedTokens } };
     } finally {
       try {
         if (logits && !(logits instanceof Float32Array)) logits.dispose();

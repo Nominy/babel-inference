@@ -291,6 +291,24 @@ export function llmRowChunk(segmentIndex: number, window: RowDecodeWindow, own: 
     units: literal.units.map((unit, index) => ({ text: unit.surface, startFrame: aligned.frames[index]![0], endFrame: aligned.frames[index]![1] })) };
 }
 
+/** Greedy CTC text of the cached frames [first, end) (argmax with the first maximum, repeats collapsed, blanks dropped):
+ * the draft source of speculative LLM decoding. */
+export function ctcGreedyText(logProbs: Uint16Array, model: E2EModel, first: number, end: number): string {
+  const width = model.config.vocabularySize, blank = model.config.blankId, strings = model.targets?.strings;
+  if (!strings) throw new Error('Greedy CTC text needs the CTC-target vocabulary.');
+  let text = '', previous = -1;
+  for (let frame = first; frame < end; frame++) {
+    let best = 0, bestValue = -Infinity;
+    for (let id = 0, at = frame * width; id < width; id++, at++) {
+      const value = float16ToFloat32(logProbs[at]!);
+      if (value > bestValue) { bestValue = value; best = id; }
+    }
+    if (best !== previous && best !== blank) text += strings[best]!;
+    previous = best;
+  }
+  return text;
+}
+
 /** One learned row's timing words decoded from its window of the lane's cached CTC (and angle) scores. */
 export function timingRowChunk(own: LaneScores, row: LearnedRow, segmentIndex: number,
   window: RowDecodeWindow, model: E2EModel, resources: E2ETextResources): DecodedChunk {

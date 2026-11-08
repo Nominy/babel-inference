@@ -67,5 +67,11 @@ export interface TextDecoderExecution {
   readonly generatedTokens: number;
   readonly prefillMs: number;
   readonly decodeMs: number;
+  /** Decoder runs after prefill (speculative runs verify several draft tokens each). */
+  readonly decodeRuns: number;
+  /** Speculative decoding: draft tokens verified and accepted (0 without speculation). */
+  readonly draftedTokens: number;
+  readonly acceptedTokens: number;
+  /** Generated tokens per second of decoding. */
   readonly decodeTokensPerSecond: number | null;
 }

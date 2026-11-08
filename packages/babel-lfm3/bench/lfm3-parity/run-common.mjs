@@ -173,9 +173,10 @@ async function gpuProcessMemoryMiB(profileToken) {
 /**
  * Serves the bundled page and runs it in headed Chromium until it reports page-done / page-failed / stopped.
  * Endpoints: POST /event (progress), POST <path> for each `posts` handler (raw Buffer body), GET /control (stop flag),
- * GET /config.json, /page.js, /ort/<ORT 1.30 loader+WASM>, and static `routes` (prefix -> directory).
+ * GET /config.json, /page.js, /ort/<ORT 1.30 loader+WASM>, and static `routes` (prefix -> directory). `chromiumArgs` are
+ * appended to the launch flags (e.g. --enable-webgpu-developer-features for unquantized GPU timestamps).
  */
-export async function runPage(run, { bundle, config, routes = {}, posts = {}, watchdogMs = 600_000 }) {
+export async function runPage(run, { bundle, config, routes = {}, posts = {}, watchdogMs = 600_000, chromiumArgs = [] }) {
   const ortFiles = new Map(ortLfm3RuntimeAssets.map(({ name, sourcePath }) => [name, sourcePath]));
   const types = { '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
   const { status, log, record } = run;
@@ -232,7 +233,7 @@ export async function runPage(run, { bundle, config, routes = {}, posts = {}, wa
   // A throwaway profile with a unique name: identifies this Chromium's process tree for GPU-memory sampling.
   const profile = path.join(run.runDir, 'page', `profile-${process.pid}-${Date.now()}`);
   const context = await chromium.launchPersistentContext(profile, { headless: false,
-    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--disk-cache-size=1'] });
+    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--disk-cache-size=1', ...chromiumArgs] });
   status.gpu = { gpuProcessDedicatedMiB: null, peakMiB: null, samples: 0 };
   let sampling = true;
   const sampler = (async () => {
