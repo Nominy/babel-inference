@@ -65,6 +65,12 @@ export function parseLfm3TextAssets(value: unknown): Lfm3TextAssets {
 /** Bundle file declaring the LFM3 text decoder; its presence makes a bundle an LLM-text bundle. */
 export const LFM3_TEXT_DECODER_PATH = 'e2e/text-decoder.json';
 export const LFM3_TEXT_DECODER_SCHEMA = 'babel-lfm3-text-decoder-v1';
+/** Optional LLM-only encoder (same I/O as the shared e2e graph): when declared, LLM audio embeddings come from it while
+ * segmentation, edges and CTC timing keep the shared graph. */
+export const LFM3_LLM_ENCODER_GRAPH_PATH = 'e2e/llm-encoder.fp16.onnx';
+export const LFM3_LLM_ENCODER_SIDECAR_PATH = 'e2e/llm-encoder.json';
+/** Longest row an encoder may read whole: GigaAM's rotary table holds 5,000 frames (200 s); keep a margin. */
+export const LFM3_MAX_WHOLE_ROW_SECONDS = 190;
 
 export interface Lfm3TextDecoderDeclaration {
   /** The bundle's default row-text decoder ('ctc' keeps the e2e-tag CTC + word-LM text unless the user picks LLM). */
@@ -78,23 +84,36 @@ export interface Lfm3TextDecoderDeclaration {
   readonly externalData: readonly { readonly path: string; readonly file: string }[];
   /** Largest decoder initializer in bytes: the single WebGPU buffer/storage binding the adapter must allow. */
   readonly requiredBufferBytes: number;
+  /** LLM-only encoder graph and sidecar; absent = the shared e2e graph supplies the audio embeddings. */
+  readonly encoder?: { readonly graph: string; readonly sidecar: string };
+  /** Rows up to this length run through the LLM whole; absent = the 20 s piece limit. */
+  readonly wholeRowMaxSeconds?: number;
 }
 
-/** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData } }`;
- * every named file must be a bundle file (`files`: manifest paths, already validated as safe). */
+/** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData,
+ * [encoder: { graph, sidecar }], [wholeRowMaxSeconds] } }`; every named file must be a bundle file (`files`: manifest
+ * paths, already validated as safe). */
 export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
   const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
   const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
   const externalData = Array.isArray(llm.externalData) ? llm.externalData.map(item => section(item, 'externalData item')) : null;
+  const encoder = llm.encoder === undefined ? undefined : section(llm.encoder, `${LFM3_TEXT_DECODER_PATH} llm.encoder`);
+  const wholeRow = llm.wholeRowMaxSeconds;
   if (document.schema !== LFM3_TEXT_DECODER_SCHEMA || (document.default !== 'llm' && document.default !== 'ctc') ||
       typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
       !Number.isSafeInteger(llm.requiredBufferBytes) || (llm.requiredBufferBytes as number) <= 0 ||
-      !externalData || externalData.some(item => typeof item.path !== 'string' || !/^[^\\/]+$/.test(item.path) || !bundled(item.file))) {
+      !externalData || externalData.some(item => typeof item.path !== 'string' || !/^[^\\/]+$/.test(item.path) || !bundled(item.file)) ||
+      (encoder && (encoder.graph !== LFM3_LLM_ENCODER_GRAPH_PATH || encoder.sidecar !== LFM3_LLM_ENCODER_SIDECAR_PATH ||
+        !bundled(encoder.graph) || !bundled(encoder.sidecar))) ||
+      (wholeRow !== undefined && (typeof wholeRow !== 'number' || !Number.isFinite(wholeRow) || wholeRow <= 20 ||
+        wholeRow > LFM3_MAX_WHOLE_ROW_SECONDS))) {
     throw new Error(`${LFM3_TEXT_DECODER_PATH} is unsupported or names files missing from the model bundle.`);
   }
   return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
     requiredBufferBytes: llm.requiredBufferBytes as number,
-    externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))) });
+    externalData: Object.freeze(externalData.map(item => Object.freeze({ path: item.path as string, file: item.file as string }))),
+    ...encoder ? { encoder: Object.freeze({ graph: encoder.graph as string, sidecar: encoder.sidecar as string }) } : {},
+    ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {} });
 }
 
 /** Number of `<|audio|>` placeholders the HF processor emits for a clip: ceil(frames / stride), where

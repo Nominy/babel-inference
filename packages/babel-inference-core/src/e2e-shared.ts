@@ -85,9 +85,11 @@ export function lowEnergyBoundaries(samples: Float32Array, sampleRate: number, t
 
 /** Sample ranges [start, end) of one learned row's LLM decoder runs, relative to the row start. `samples` is the row's
  * available lane audio; a padded row end may pass the end of the lane (`rowSamples` > `samples.length`), and the
- * final run then still ends at the row end, so the runs tile the row exactly. */
-export function llmRowPieces(samples: Float32Array, rowSamples = samples.length, sampleRate = 16_000): Array<[number, number]> {
-  const boundaries = samples.length <= LLM_ROW_MAX_SAMPLES ? [0, samples.length] : lowEnergyBoundaries(samples, sampleRate, LLM_PIECE_TARGET_SECONDS);
+ * final run then still ends at the row end, so the runs tile the row exactly. Rows up to `wholeRowSamples` are one run
+ * (default: the 20 s piece limit; a bundle whose encoder reads whole rows declares a larger one). */
+export function llmRowPieces(samples: Float32Array, rowSamples = samples.length, sampleRate = 16_000,
+  wholeRowSamples = LLM_ROW_MAX_SAMPLES): Array<[number, number]> {
+  const boundaries = samples.length <= wholeRowSamples ? [0, samples.length] : lowEnergyBoundaries(samples, sampleRate, LLM_PIECE_TARGET_SECONDS);
   boundaries[boundaries.length - 1] = rowSamples;
   return boundaries.slice(1).map((end, index) => [boundaries[index]!, end]);
 }

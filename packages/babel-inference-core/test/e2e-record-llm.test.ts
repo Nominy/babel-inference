@@ -196,3 +196,13 @@ test('LLM pieces of a row whose padded end passes the lane end still tile the wh
   assert.equal(long.at(-1)![1], 40 * RATE + 720);
   assert.deepEqual(long.map(([start]) => start).slice(1), long.map(([, end]) => end).slice(0, -1));
 });
+
+test('a declared whole-row limit keeps rows up to it as one LLM run and pieces only longer rows', () => {
+  const limit = 190 * RATE, speech = (seconds: number) => new Float32Array(seconds * RATE).fill(0.5);
+  assert.deepEqual(llmRowPieces(speech(60), 60 * RATE, RATE, limit), [[0, 60 * RATE]]);
+  assert.deepEqual(llmRowPieces(speech(190), 190 * RATE, RATE, limit), [[0, limit]]);
+  const over = llmRowPieces(speech(191), 191 * RATE, RATE, limit);
+  assert.ok(over.length > 1 && over.every(([start, end]) => end - start <= (LLM_PIECE_TARGET_SECONDS + 2) * RATE));
+  // Without a declaration the 20 s piece limit stays.
+  assert.ok(llmRowPieces(speech(60), 60 * RATE, RATE).length > 1);
+});

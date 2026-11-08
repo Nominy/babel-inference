@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Lfm3Detokenizer, lfm3AudioTokenCount, lfm3GreedyToken, lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds,
-  lfm3SuppressMask, parseLfm3TextAssets } from '@nominy/babel-lfm3/helpers';
+import { LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, Lfm3Detokenizer, lfm3AudioTokenCount, lfm3GreedyToken,
+  lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask, parseLfm3TextAssets,
+  parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
 
 // lfm3-text.json as exported (babel_experiment/scripts/export_lfm3_text_assets.py); golden values produced from the
 // HF processor/tokenizer by scripts/lfm3-parity/lfm3_parity_reference.py fixtures.
@@ -106,4 +107,23 @@ test('text assets are validated', () => {
   assert.throws(() => parseLfm3TextAssets({ ...rawAssets, schema: 'other' }));
   assert.throws(() => parseLfm3TextAssets({ ...rawAssets, stopIds: [] }));
   assert.throws(() => parseLfm3TextAssets({ ...rawAssets, suppressIds: [1.5] }));
+});
+
+test('text decoder declarations: an LLM-only encoder and whole-row limit are optional, bundled and bounded', () => {
+  const llm = { precision: 'q8f16', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
+    requiredBufferBytes: 262144000, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }] };
+  const base = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file]);
+  const withEncoder = new Set([...base, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH]);
+  const encoder = { graph: LFM3_LLM_ENCODER_GRAPH_PATH, sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH };
+  const parse = (extra: Record<string, unknown>, files = withEncoder) =>
+    parseLfm3TextDecoderDeclaration({ schema: 'babel-lfm3-text-decoder-v1', default: 'llm', llm: { ...llm, ...extra } }, files);
+  // Released declarations without the new fields keep the shared encoder and 20 s pieces.
+  const released = parse({}, base);
+  assert.equal(released.encoder, undefined);
+  assert.equal(released.wholeRowMaxSeconds, undefined);
+  assert.deepEqual(parse({ encoder, wholeRowMaxSeconds: 190 }).encoder, encoder);
+  assert.equal(parse({ encoder, wholeRowMaxSeconds: 190 }).wholeRowMaxSeconds, 190);
+  assert.throws(() => parse({ encoder }, base), /names files missing/);
+  assert.throws(() => parse({ encoder: { ...encoder, graph: 'e2e/e2e-tag.fp16.onnx' } }));
+  for (const wholeRowMaxSeconds of [20, 191, '60', Number.NaN]) assert.throws(() => parse({ encoder, wholeRowMaxSeconds }));
 });

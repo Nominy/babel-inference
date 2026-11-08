@@ -12,7 +12,8 @@ import { SHARED_FEATURE_DIM, SHARED_FRAME_SAMPLES, sharedFrameCount, sharedEncod
 import { parseE2ELanguageModel, type E2ELanguageModel, type E2ELmSearchParams } from '@nominy/babel-inference-core/e2e-lm';
 import { polishRowText } from '@nominy/babel-inference-core/policy/polish';
 import { E2E_CTC_TARGETS_PATH, assertE2ETargetEncoderMatches, createE2ETargetEncoder, type E2ETargetEncoder } from '@nominy/babel-inference-core/e2e-encode';
-import { LFM3_HIDDEN_SIZE, LFM3_TEXT_DECODER_PATH, parseLfm3TextDecoderDeclaration, type Lfm3Decoder, type Lfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
+import { LFM3_HIDDEN_SIZE, LFM3_LLM_ENCODER_GRAPH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, LFM3_TEXT_DECODER_PATH,
+  parseLfm3TextDecoderDeclaration, type Lfm3Decoder, type Lfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
 import { createLfm3Decoder } from '@nominy/babel-lfm3/runtime';
 import type { E2ETextResources } from '@nominy/babel-inference-core/e2e-numerals';
 import { loadTypeScriptMorphology } from '@nominy/babel-inference-core/morphology-resources';
@@ -39,7 +40,9 @@ const E2E_GRAPH_PATH = 'e2e/e2e-tag.fp16.onnx';
 const E2E_SIDECAR_PATH = 'e2e/e2e-tag.json';
 const E2E_FRONTEND_PATH = 'e2e/asr-frontend.json';
 const SEGMENTATION_SIDECAR_PATH = 'e2e/segmentation.json';
-const NEURAL_GRAPHS = { e2e: E2E_GRAPH_PATH, segmentation: 'e2e/segmentation.onnx', edges: 'e2e/edges.onnx' } as const;
+/** `llmEncoder` exists only in bundles whose e2e/text-decoder.json declares an LLM-only encoder. */
+const NEURAL_GRAPHS = { e2e: E2E_GRAPH_PATH, segmentation: 'e2e/segmentation.onnx', edges: 'e2e/edges.onnx',
+  llmEncoder: LFM3_LLM_ENCODER_GRAPH_PATH } as const;
 type GraphKey = keyof typeof NEURAL_GRAPHS;
 const E2E_PLACEMENT_PATH = 'e2e/gpu-placement.json';
 const E2E_TEXT_RESOURCES_PATH = 'e2e/text-resources.json';
@@ -126,6 +129,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   let gpuDevice: HardwareGpuDevice | null = null;
   let placementPolicyPromise: Promise<PlacementPolicy> | null = null;
   let e2eModelPromise: Promise<E2EModel & { graphBytes: number }> | null = null;
+  let llmEncoderModelPromise: Promise<E2EModel & { graphBytes: number }> | null = null;
   let e2eSearchPromise: Promise<{ lm: E2ELanguageModel; params: E2ELmSearchParams }> | null = null;
   let textDecoderPromise: Promise<TextDecoderDeclaration | null> | null = null;
   let lfm3DecoderPromise: Promise<Lfm3Decoder> | null = null;
@@ -342,25 +346,31 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   }
 
   /** Encoder sidecar geometry and I/O. CTC bundles: features/feature_lengths -> log_probs, encoded_lengths, angle_logits,
-   * encoder_features. LLM bundles add audio_token_count -> audio_embeddings [N, 2048] float32; angle_logits is optional.
-   * With e2e/ctc-targets.json in the bundle, the CTC-target encoder must describe exactly this CTC head. */
+   * encoder_features. LLM bundles add audio_token_count -> audio_embeddings [N, 2048] float32; angle_logits is optional. */
+  function parseEncoderSidecar(value: unknown, label: string): { sidecar: E2ERuntimeSidecar; angleLogits: boolean; audioEmbeddings: boolean } {
+    const sidecar = value as unknown as E2ERuntimeSidecar, io = sidecar.io;
+    const input = (name: string, dtype: string) => io?.inputs?.some(item => item.name === name && item.dtype === dtype) === true;
+    const output = (name: string, dtype: string, rank?: number, last?: number) => io?.outputs?.some(item => item.name === name &&
+      item.dtype === dtype && (rank === undefined || item.shape.length === rank && item.shape[rank - 1] === last)) === true;
+    // Sidecar dtypes are the exporter's numpy names: audio_embeddings is FP32 ("float").
+    const audioEmbeddings = input(E2E_AUDIO_TOKEN_INPUT, 'int64') && output(E2E_EMBEDDINGS_OUTPUT, 'float', 2, LFM3_HIDDEN_SIZE);
+    const angleLogits = output(E2E_ANGLE_OUTPUT, 'float16');
+    if (!Number.isSafeInteger(sidecar.graphBytes) || sidecar.graphBytes <= 0 ||
+        sidecar.geometry?.audio_dim !== SHARED_FEATURE_DIM ||
+        sidecar.geometry.chunking?.core_samples !== 320000 || sidecar.geometry.chunking.context_samples !== 64000 ||
+        io?.inputs?.length !== 2 + Number(audioEmbeddings) || io.outputs?.length !== 3 + Number(angleLogits) + Number(audioEmbeddings) ||
+        !input('features', 'float16') || !input('feature_lengths', 'int64') || !output('log_probs', 'float16') ||
+        !output('encoded_lengths', 'int64') || !output('encoder_features', 'float16', 3, SHARED_FEATURE_DIM)) {
+      throw new Error(`${label} has unsupported graph geometry or inputs/outputs.`);
+    }
+    return { sidecar, angleLogits, audioEmbeddings };
+  }
+
+  /** The shared e2e encoder. With e2e/ctc-targets.json in the bundle, the CTC-target encoder must describe exactly this
+   * CTC head. */
   async function getE2EModel(): Promise<E2EModel & { graphBytes: number }> {
     e2eModelPromise ??= cachedJson(E2E_SIDECAR_PATH).then(async value => {
-      const sidecar = value as unknown as E2ERuntimeSidecar, io = sidecar.io;
-      const input = (name: string, dtype: string) => io?.inputs?.some(item => item.name === name && item.dtype === dtype) === true;
-      const output = (name: string, dtype: string, rank?: number, last?: number) => io?.outputs?.some(item => item.name === name &&
-        item.dtype === dtype && (rank === undefined || item.shape.length === rank && item.shape[rank - 1] === last)) === true;
-      // Sidecar dtypes are the exporter's numpy names: audio_embeddings is FP32 ("float").
-      const audioEmbeddings = input(E2E_AUDIO_TOKEN_INPUT, 'int64') && output(E2E_EMBEDDINGS_OUTPUT, 'float', 2, LFM3_HIDDEN_SIZE);
-      const angleLogits = output(E2E_ANGLE_OUTPUT, 'float16');
-      if (!Number.isSafeInteger(sidecar.graphBytes) || sidecar.graphBytes <= 0 ||
-          sidecar.geometry?.audio_dim !== SHARED_FEATURE_DIM ||
-          sidecar.geometry.chunking?.core_samples !== 320000 || sidecar.geometry.chunking.context_samples !== 64000 ||
-          io?.inputs?.length !== 2 + Number(audioEmbeddings) || io.outputs?.length !== 3 + Number(angleLogits) + Number(audioEmbeddings) ||
-          !input('features', 'float16') || !input('feature_lengths', 'int64') || !output('log_probs', 'float16') ||
-          !output('encoded_lengths', 'int64') || !output('encoder_features', 'float16', 3, SHARED_FEATURE_DIM)) {
-        throw new Error('The e2e-tag sidecar has unsupported graph geometry or inputs/outputs.');
-      }
+      const { sidecar, angleLogits, audioEmbeddings } = parseEncoderSidecar(value, 'The e2e-tag sidecar');
       let targets: E2ETargetEncoder | undefined;
       if (currentBundleFiles.has(E2E_CTC_TARGETS_PATH)) {
         targets = createE2ETargetEncoder(await cachedJson(E2E_CTC_TARGETS_PATH));
@@ -369,6 +379,16 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       return { ...createE2EModel(sidecar), graphBytes: sidecar.graphBytes, angleLogits, audioEmbeddings, targets };
     }).catch(error => { e2eModelPromise = null; throw error; });
     return e2eModelPromise;
+  }
+
+  /** The declared LLM-only encoder: the shared graph's I/O contract, read only for audio_embeddings. */
+  async function getLlmEncoderModel(): Promise<E2EModel & { graphBytes: number }> {
+    llmEncoderModelPromise ??= cachedJson(LFM3_LLM_ENCODER_SIDECAR_PATH).then(value => {
+      const { sidecar, angleLogits, audioEmbeddings } = parseEncoderSidecar(value, 'The LLM encoder sidecar');
+      if (!audioEmbeddings) throw new Error('The LLM encoder sidecar declares no audio_embeddings output.');
+      return { ...createE2EModel(sidecar), graphBytes: sidecar.graphBytes, angleLogits, audioEmbeddings };
+    }).catch(error => { llmEncoderModelPromise = null; throw error; });
+    return llmEncoderModelPromise;
   }
 
   /** CTC text only: the word LM and beam-search parameters of e2e/decoder.json. */
@@ -445,8 +465,10 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   }
 
   async function getPlacementPolicy(): Promise<PlacementPolicy> {
-    placementPolicyPromise ??= cachedJson(E2E_PLACEMENT_PATH)
-      .then(value => validatePlacementPolicy(value, Object.keys(NEURAL_GRAPHS), 'babel-e2e-tag-gpu-placement-v1'))
+    // The policy covers exactly the bundle's graphs: the LLM-only encoder only when the text decoder declares it.
+    placementPolicyPromise ??= Promise.all([cachedJson(E2E_PLACEMENT_PATH), getTextDecoderDeclaration()])
+      .then(([value, declaration]) => validatePlacementPolicy(value,
+        Object.keys(NEURAL_GRAPHS).filter(key => key !== 'llmEncoder' || declaration?.encoder), 'babel-e2e-tag-gpu-placement-v1'))
       .catch(error => { placementPolicyPromise = null; throw error; });
     return placementPolicyPromise;
   }
@@ -569,9 +591,11 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const path = NEURAL_GRAPHS[key];
     emitInferenceProgress(activePipelineCallbacks, { phase: 'loading-neural-session', model: path, lane: activePipelineLane, completed: 0, total: 1 });
     configureOrtRuntime();
-    const policy = await getPlacementPolicy(), placement = policy.graphs[key], required = largestInitializerBytes(placement);
-    const e2eModel = key === 'e2e' ? await getE2EModel() : null;
-    const graphBytes = e2eModel ? e2eModel.graphBytes : (await getSegmentationModel()).graphs[key as Exclude<GraphKey, 'e2e'>].bytes;
+    const policy = await getPlacementPolicy(), placement = policy.graphs[key];
+    if (!placement) throw new Error(`The GPU placement policy does not cover ${path}.`);
+    const required = largestInitializerBytes(placement);
+    const e2eModel = key === 'e2e' ? await getE2EModel() : key === 'llmEncoder' ? await getLlmEncoderModel() : null;
+    const graphBytes = e2eModel ? e2eModel.graphBytes : (await getSegmentationModel()).graphs[key as 'segmentation' | 'edges'].bytes;
     await requireHardwareGpu(required);
     if (placement.path !== path) throw new Error(`GPU placement policy describes a different graph than ${path}.`);
     const bytes = await cachedArrayBuffer(path);
@@ -678,9 +702,11 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     } finally { for (const tensor of Object.values(output)) tensor.dispose(); }
   }
 
-  /** One LLM decoder piece: the encoder's audio_embeddings [N, 2048] for N audio placeholders, copied off ORT. */
-  async function runEncoderEmbeddings(features: AsrFrontendFeatures, audioTokens: number, model: E2EModel): Promise<Float32Array> {
-    const session = await getNeuralSession('e2e'), inputs = encoderInputs(features, model, audioTokens);
+  /** One LLM decoder piece: the encoder's audio_embeddings [N, 2048] for N audio placeholders, copied off ORT. `key` is
+   * the shared graph, or the bundle's declared LLM-only encoder. */
+  async function runEncoderEmbeddings(features: AsrFrontendFeatures, audioTokens: number, model: E2EModel,
+    key: 'e2e' | 'llmEncoder'): Promise<Float32Array> {
+    const session = await getNeuralSession(key), inputs = encoderInputs(features, model, audioTokens);
     let output: ort.InferenceSession.ReturnType;
     try { output = await session.run(inputs, [E2E_EMBEDDINGS_OUTPUT]); }
     finally { for (const tensor of Object.values(inputs)) tensor.dispose(); }
@@ -878,20 +904,24 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     return learnedRowSamples(assembleSegmentationRows(candidates, starts, ends));
   }
 
-  /** One learned row through the LLM text decoder: the row's 16 kHz lane audio (rows over 20 s cut at low-energy points
-   * into pieces of at most 18 s) -> ASR features -> encoder audio_embeddings -> greedy LFM3 text, pieces joined by one
-   * space. The text is kept verbatim; its literal units are force-aligned on the row's cached CTC window (the same
-   * window and clock as a CTC row decode) for unit timing. */
+  /** One learned row through the LLM text decoder: the row's 16 kHz lane audio (rows over the declared whole-row limit,
+   * default 20 s, cut at low-energy points into pieces of at most 18 s) -> ASR features -> encoder audio_embeddings (the
+   * declared LLM-only encoder, else the shared graph) -> greedy LFM3 text, pieces joined by one space. The text is kept
+   * verbatim; its literal units are force-aligned on the row's cached CTC window (the same window and clock as a CTC
+   * row decode) for unit timing. */
   async function transcribeLlmRow(own: SharedLane, rows: readonly LearnedRow[], segmentIndex: number, decoder: Lfm3Decoder,
-    model: E2EModel, resources: E2ETextResources, callbacks?: InferenceCallbacks): Promise<DecodedLlmChunk | null> {
+    declaration: TextDecoderDeclaration, model: E2EModel, resources: E2ETextResources, callbacks?: InferenceCallbacks): Promise<DecodedLlmChunk | null> {
     const row = rows[segmentIndex]!;
     const window = rowDecodeWindow(row, own.frames, rows[segmentIndex - 1]?.endSample ?? null, rows[segmentIndex + 1]?.startSample ?? null);
     if (!window) return null;
+    const encoderKey = declaration.encoder ? 'llmEncoder' as const : 'e2e' as const;
+    const encoderModel = declaration.encoder ? await getLlmEncoderModel() : model;
+    const wholeRowSamples = declaration.wholeRowMaxSeconds === undefined ? undefined : Math.floor(declaration.wholeRowMaxSeconds * SAMPLE_RATE);
     const samples = own.raw.subarray(row.startSample, row.endSample), texts: string[] = [], pieces: L0LlmChunk['pieces'] = [];
-    for (const [start, end] of llmRowPieces(samples, row.endSample - row.startSample, SAMPLE_RATE)) {
+    for (const [start, end] of llmRowPieces(samples, row.endSample - row.startSample, SAMPLE_RATE, wholeRowSamples)) {
       activePipelineSignal?.throwIfAborted();
       const piece = llmPieceAudio(samples, start, end), seconds = piece.length / SAMPLE_RATE, total = decoder.maxNewTokens(seconds);
-      const embeddings = await runEncoderEmbeddings(await prepareAsrFeatures(piece), decoder.audioTokenCount(piece.length), model);
+      const embeddings = await runEncoderEmbeddings(await prepareAsrFeatures(piece), decoder.audioTokenCount(piece.length), encoderModel, encoderKey);
       const progress = (completed: number, phaseCompleted = false) => emitInferenceProgress(callbacks, { phase: 'row-llm', model: 'lfm3',
         lane: own.lane, clip: segmentIndex + 1, completed, total, unit: 'generated tokens', phaseCompleted });
       progress(0);
@@ -970,7 +1000,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     for (const [segmentIndex, row] of rows.entries()) {
       activePipelineSignal?.throwIfAborted();
       let chunk: DecodedLlmChunk | null;
-      try { chunk = await transcribeLlmRow(own, rows, segmentIndex, decoder, model, resources, callbacks); }
+      try { chunk = await transcribeLlmRow(own, rows, segmentIndex, decoder, declaration, model, resources, callbacks); }
       catch (error) {
         if (activePipelineSignal?.aborted) throw error;
         // No CTC fallback: a row without LLM text must surface, not silently change decoder.
@@ -1037,7 +1067,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     if (!descriptor) throw new Error('Models are missing. Download them in Gold settings.');
     if (descriptor.identity !== currentBundleIdentity) {
       await releaseSession();
-      e2eModelPromise = null; e2eSearchPromise = null; textDecoderPromise = null; textResourcesPromise = null;
+      e2eModelPromise = null; llmEncoderModelPromise = null; e2eSearchPromise = null; textDecoderPromise = null; textResourcesPromise = null;
       placementPolicyPromise = null; segmentationModelPromise = null;
       placementDiagnostics.clear();
       reusableModelBytes.clear(); reusableModelByteCount = 0;
@@ -1314,7 +1344,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       reusableModelBytes.clear(); reusableModelByteCount = 0;
       placementDiagnostics.clear(); requestedGraphs.clear(); pipelineAudioInputs.length = 0;
       currentBundleIdentity = null; currentBundleFiles = new Set(); currentVerification = null;
-      e2eModelPromise = null; e2eSearchPromise = null; textDecoderPromise = null; textResourcesPromise = null;
+      e2eModelPromise = null; llmEncoderModelPromise = null; e2eSearchPromise = null; textDecoderPromise = null; textResourcesPromise = null;
       placementPolicyPromise = null; segmentationModelPromise = null; pipelineTextDecoder = null;
       gpuPromise = null; gpuDevice = null; adapterDiagnostic = null;
     });
