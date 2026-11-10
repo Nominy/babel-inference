@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assembleLane, createE2EModel, hydrateE2ETiming, renderLaneInterval, renderTimingRows, type E2EDraftRowRequest,
-  type E2ERecordProvenance } from '../src/e2e-record';
+import { assembleLane, babelWordCount, createE2EModel, hydrateE2ETiming, isRunawayLlmText, llmRowChunk, llmRowText, renderLaneInterval,
+  renderTimingRows, type E2EDraftRowRequest, type E2ERecordProvenance, type LaneScores } from '../src/e2e-record';
 import { LocalTimingUnavailableError } from '../src/errors';
 import { createE2ETargetEncoder } from '../src/e2e-encode';
 import { alignE2ELiteral, e2eLiteralRow, e2eLiteralUnitTargets } from '../src/e2e-literal';
-import { LLM_PIECE_TARGET_SECONDS, LLM_ROW_MAX_SAMPLES, llmPieceAudio, llmRowPieces, lowEnergyBoundaries } from '../src/e2e-shared';
+import { LLM_PIECE_TARGET_SECONDS, LLM_ROW_MAX_SAMPLES, llmPieceAudio, llmRowPieces, lowEnergyBoundaries, rowDecodeWindow,
+  rowFrameSpan } from '../src/e2e-shared';
 import { ASR_N_FFT } from '../src/asr-frontend';
+import { float32ToFloat16 } from '../src/audio-dsp';
 import type { E2ETextResources } from '../src/e2e-numerals';
 import type { L0LlmChunk, L0TimingResponse } from '../src/contracts';
 
@@ -205,4 +207,42 @@ test('a declared whole-row limit keeps rows up to it as one LLM run and pieces o
   assert.ok(over.length > 1 && over.every(([start, end]) => end - start <= (LLM_PIECE_TARGET_SECONDS + 2) * RATE));
   // Without a declaration the 20 s piece limit stays.
   assert.ok(llmRowPieces(speech(60), 60 * RATE, RATE).length > 1);
+});
+
+test('Babel word counts drop tags and edge punctuation; a runaway row has more words than 1.2x its CTC text plus 4', () => {
+  assert.equal(babelWordCount('Ну, <смех-в-речи>да-да</смех-в-речи> [смешок] -- 3 {СКАЗ: три} что-то п- "вот"...'), 6);
+  assert.equal(babelWordCount(' [смешок] -- ... '), 0);
+  const words = (count: number) => Array.from({ length: count }, () => 'да').join(' ');
+  assert.equal(isRunawayLlmText(words(16), words(10)), false);
+  assert.equal(isRunawayLlmText(words(17), words(10)), true);
+  // A row where the CTC head heard nothing keeps up to four LLM words.
+  assert.equal(isRunawayLlmText(words(4), ''), false);
+  assert.equal(isRunawayLlmText(words(5), '[смешок]'), true);
+});
+
+test('contract C-TEXT-2: an LLM row keeps the decoder text under the ё rule; a runaway row is stored as the row CTC text and counted', async () => {
+  const heard = 'и там не- неохота искать в пдфе [смешок] 3 {СКАЗ: три} раза.';
+  const frames = 400, row = { startSample: 0, endSample: frames * STRIDE }, window = rowDecodeWindow(row, frames)!;
+  const ids = e2eLiteralUnitTargets(targets, e2eLiteralRow(heard, document), resources).ids.flat();
+  const own: LaneScores = { frames, logProbs: Uint16Array.from(scoresFor(ids, 4, frames), float32ToFloat16), angleLogits: null };
+  const diagnostic = { ctcFallbackRows: 0 }, pieces: L0LlmChunk['pieces'] = [{ ...row, generatedTokens: 240, stoppedBy: 'length' }];
+  // As long as the CTC text: only the ё rule applies (no stutter, comma or tag-spacing polish) and nothing is counted.
+  assert.equal(llmRowText('Ещё раз, там всё-таки не-- неохота её искать,ёлки [смешок]', own, row, 0, window, model, resources, diagnostic),
+    'Ещё раз, там всё-таки не-- неохота ее искать,елки [смешок]');
+  assert.equal(diagnostic.ctcFallbackRows, 0);
+  const loop = `и там ${'п- '.repeat(40)}п-`, replaced = llmRowText(loop, own, row, 0, window, model, resources, diagnostic);
+  assert.equal(replaced, heard);
+  assert.equal(diagnostic.ctcFallbackRows, 1);
+  // The CTC text is stored, aligned and rendered like any LLM row text.
+  const chunk = llmRowChunk(0, window, rowFrameSpan(row, frames), own.logProbs, replaced, pieces, model, resources);
+  assert.equal(chunk.alignment, 'ctc');
+  const lane = await assembleLane('runaway', 'A', 'a'.repeat(64), [row], [chunk], model, PROVENANCE, INPUT_AUDIO,
+    { decodeConfigSha256: DECLARATION_SHA256 });
+  const timing: L0TimingResponse = { taskId: 'runaway', tracks: [lane.track], summary: {}, models: { release: PROVENANCE.releaseId } };
+  assert.deepEqual(renderTimingRows(timing, new Map([['A', lane.cached]]), model).rows.map(item => item.text), [heard]);
+  // A loop over a row where the CTC head heard nothing leaves the row without text.
+  const silent: LaneScores = { frames, logProbs: Uint16Array.from(scoresFor([], 4, frames), float32ToFloat16), angleLogits: null };
+  assert.equal(llmRowText(loop, silent, row, 0, window, model, resources, diagnostic), '');
+  assert.equal(diagnostic.ctcFallbackRows, 2);
+  assert.deepEqual(llmRowChunk(0, window, rowFrameSpan(row, frames), silent.logProbs, '', pieces, model, resources).units, []);
 });

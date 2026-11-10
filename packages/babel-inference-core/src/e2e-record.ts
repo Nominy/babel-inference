@@ -9,7 +9,7 @@ import { SHARED_FRAME_SAMPLES, ROW_DECODE_MARGIN_FRAMES, rowFrameSpan, type Lear
 import { createE2ETagConfig, decodeE2ETagChunk, decodeE2ETagProbabilities, type E2ETagConfig, type E2ETagSidecar } from './e2e-tag';
 import type { E2ELanguageModel, E2ELmSearchParams } from './e2e-lm';
 import { e2eRenderTagged, e2eSpansFromProbs } from './e2e-text';
-import { polishLaneRows, polishRowText } from './policy/polish';
+import { polishLaneRows, polishRowText, unnecessaryYoText } from './policy/polish';
 import type { E2ETargetEncoder } from './e2e-encode';
 import { alignE2ELiteral, e2eLiteralRow, e2eLiteralUnitTargets, renderE2ELiteralUnits, type E2ELiteralRow,
   type E2ELiteralVocabulary } from './e2e-literal';
@@ -317,6 +317,33 @@ export function timingRowChunk(own: LaneScores, row: LearnedRow, segmentIndex: n
     own.angleLogits?.subarray(firstFrame * angleClasses, (firstFrame + frames) * angleClasses) ?? null, frames, model, resources);
   const [ownFirst, ownEnd] = rowFrameSpan(row, own.frames);
   return { segmentIndex, ...clock, frames: decoded.frames, units: unitsOwnedByRow(decoded.units, firstFrame, ownFirst, ownEnd) };
+}
+
+/** Words as Babel's transcript diff counts them: `<…>`, `[…]` and `{…}` spans dropped, punctuation trimmed from word
+ * edges, words that trim to nothing dropped (babel_experiment/scripts/score_babel_wer.py `tokens`). */
+export function babelWordCount(text: string): number {
+  let count = 0;
+  for (const word of text.replace(/<[^<>]*>|\[[^\[\]]*\]|\{[^{}]*\}/gu, ' ').split(/\s+/u)) {
+    if (word.replace(/^[.,!?;:…"«»()\-–—'“”„]+|[.,!?;:…"«»()\-–—'“”„]+$/gu, '')) count++;
+  }
+  return count;
+}
+
+/** A runaway LLM row (a repetition loop): more words than 1.2x the row's greedy CTC text plus 4. On the 213 reviewed
+ * refresh tasks (babel_experiment, 2026-11-10) this held for 8 of 5,849 rows, every one of them a loop. */
+export function isRunawayLlmText(llmText: string, ctcGreedy: string): boolean {
+  return 5 * babelWordCount(llmText) > 6 * babelWordCount(ctcGreedy) + 20;
+}
+
+/** The text stored for one LLM row: the decoder's text under the "Unnecessary ё" linter rule, except that a runaway row
+ * is replaced by the row's CTC text as the CTC text model renders a single row (timing words, row polish). Every
+ * replacement is counted in `diagnostic` (the pipeline's text-decoder execution diagnostic). */
+export function llmRowText(decoded: string, own: LaneScores, row: LearnedRow, segmentIndex: number, window: RowDecodeWindow,
+  model: E2EModel, resources: E2ETextResources, diagnostic: { ctcFallbackRows: number } | null): string {
+  const [first, end] = rowFrameSpan(row, own.frames);
+  if (!isRunawayLlmText(decoded, ctcGreedyText(own.logProbs, model, first, end))) return unnecessaryYoText(decoded);
+  if (diagnostic) diagnostic.ctcFallbackRows++;
+  return polishRowText(renderUnits(timingRowChunk(own, row, segmentIndex, window, model, resources).units, model));
 }
 
 /** Restore a persisted timing response in another worker: every token, segment and row is re-derived from the e2e record.

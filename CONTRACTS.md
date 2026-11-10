@@ -12,5 +12,8 @@ This repo has no rules of its own yet. Its packages implement behaviour that con
   Guarded by Gold `tests/local-model-runtime-llm.test.ts` — `contract C-LEASE-1: a render-only lease replaces a different cached draft text of its task instead of failing`.
   Cache ownership/replacement now lives in `@nominy/babel-inference-runtime/runtime`;
   core supplies record validation and rendering. The rule and its guarding assertions are unchanged.
+- **C-TEXT-2 — A runaway LLM draft row is replaced by its CTC text, and counted.** The stored text of every LLM row comes from `@nominy/babel-inference-core/e2e-record` `llmRowText` (runaway test `isRunawayLlmText`, the "Unnecessary ё" rule `unnecessaryYoText`); `@nominy/babel-inference-runtime/runtime` passes it the pipeline's text-decoder diagnostic, which reports `ctcFallbackRows`.
+  Guarded by Gold `tests/local-model-runtime-llm.test.ts` — `contract C-TEXT-2: a runaway LLM row is drafted from its CTC text and counted; other rows keep the decoder text under the ё rule`
+  and here by `packages/babel-inference-core/test/e2e-record-llm.test.ts` — `contract C-TEXT-2: an LLM row keeps the decoder text under the ё rule; a runaway row is stored as the row CTC text and counted`.
 
 A change here that breaks a consumer contract test is a defect here, not in the consumer test.

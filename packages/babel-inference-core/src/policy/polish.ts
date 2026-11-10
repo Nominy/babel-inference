@@ -80,6 +80,11 @@ export function polishRowText(text: string): string {
   return tagSpacing(result);
 }
 
+/** The "Unnecessary ё" row rule alone: LLM rows keep the decoder's text except for this linter rule. */
+export function unnecessaryYoText(text: string): string {
+  return outsideMarkup(text, unnecessaryYo);
+}
+
 function withoutTrailingMarkup(text: string): { core: string; tail: string } {
   const match = TRAILING_MARKUP.exec(text)!;
   return { core: text.slice(0, text.length - match[0].length).trimEnd(), tail: match[1] ?? '' };

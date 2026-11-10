@@ -74,6 +74,8 @@ export interface TextDecoderExecution {
   readonly acceptedTokens: number;
   /** Whether decode runs replayed ORT graph captures (false: the adapter refused capture; same graph, uncaptured). */
   readonly graphCapture: boolean;
+  /** Rows whose runaway LLM text (a repetition loop) was replaced by the row's CTC text. */
+  readonly ctcFallbackRows: number;
   /** Generated tokens per second of decoding. */
   readonly decodeTokensPerSecond: number | null;
 }

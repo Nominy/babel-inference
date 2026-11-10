@@ -20,8 +20,8 @@ import { Lfm3BpeEncoder, Lfm3CtcDrafter } from '@nominy/babel-lfm3/draft';
 import type { E2ETextResources } from '@nominy/babel-inference-core/e2e-numerals';
 import { loadTypeScriptMorphology } from '@nominy/babel-inference-core/morphology-resources';
 import {
-  E2E_ARCHITECTURE, SAMPLE_RATE, assembleLane, createE2EModel, ctcGreedyText, hydrateE2ETiming, laneSignature, llmRowChunk, renderLaneInterval, renderLaneSegment,
-  renderTimingRows, timingRowChunk, type CachedLane, type DecodedChunk, type DecodedLlmChunk, type E2EModel, type E2ERecordProvenance,
+  E2E_ARCHITECTURE, SAMPLE_RATE, assembleLane, createE2EModel, ctcGreedyText, hydrateE2ETiming, laneSignature, llmRowChunk, llmRowText, renderLaneInterval,
+  renderLaneSegment, renderTimingRows, timingRowChunk, type CachedLane, type DecodedChunk, type DecodedLlmChunk, type E2EModel, type E2ERecordProvenance,
   type E2ERuntimeSidecar
 } from '@nominy/babel-inference-core/e2e-record';
 import { LocalDraftTextUnavailableError, LocalTimingUnavailableError } from '@nominy/babel-inference-core/errors';
@@ -140,7 +140,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   /** This pipeline's LLM decoder runs, reported in its execution diagnostic. */
   let pipelineTextDecoder: { declaration: TextDecoderDeclaration; runs: number; stopped: number; lengthLimited: number;
     generatedTokens: number; prefillMs: number; decodeMs: number; decodeRuns: number; draftedTokens: number; acceptedTokens: number;
-    graphCapture: boolean } | null = null;
+    graphCapture: boolean; ctcFallbackRows: number } | null = null;
   let currentVerification: LocalModelVerification | null = null;
   let textResourcesPromise: Promise<E2ETextResources> | null = null;
   const sessionPromises = new Map<GraphKey, Promise<Session>>();
@@ -934,9 +934,10 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
 
   /** One learned row through the LLM text decoder: the row's 16 kHz lane audio (rows over the declared whole-row limit,
    * default 20 s, cut at low-energy points into pieces of at most 18 s) -> ASR features -> encoder audio_embeddings (the
-   * declared LLM-only encoder, else the shared graph) -> greedy LFM3 text, pieces joined by one space. The text is kept
-   * verbatim; its literal units are force-aligned on the row's cached CTC window (the same window and clock as a CTC
-   * row decode) for unit timing. */
+   * declared LLM-only encoder, else the shared graph) -> greedy LFM3 text, pieces joined by one space. The stored text
+   * is that text under llmRowText (the "Unnecessary ё" rule; a runaway row becomes the row's CTC text, counted in the
+   * execution diagnostic); its literal units are force-aligned on the row's cached CTC window (the same window and
+   * clock as a CTC row decode) for unit timing. */
   async function transcribeLlmRow(own: SharedLane, rows: readonly LearnedRow[], segmentIndex: number, decoder: Lfm3Decoder,
     declaration: TextDecoderDeclaration, model: E2EModel, resources: E2ETextResources, callbacks?: InferenceCallbacks): Promise<DecodedLlmChunk | null> {
     const row = rows[segmentIndex]!;
@@ -982,7 +983,8 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       pieces.push({ startSample: row.startSample + start, endSample: row.startSample + end, generatedTokens: generation.ids.length,
         stoppedBy: generation.stoppedBy });
     }
-    return llmRowChunk(segmentIndex, window, rowFrameSpan(row, own.frames), own.logProbs, texts.join(' '), pieces, model, resources);
+    const text = llmRowText(texts.join(' '), own, row, segmentIndex, window, model, resources, pipelineTextDecoder);
+    return llmRowChunk(segmentIndex, window, rowFrameSpan(row, own.frames), own.logProbs, text, pieces, model, resources);
   }
 
   /** Encode every lane (the learned rows of each lane read its peer's features), then learn each lane's rows. `onLane`
@@ -1032,7 +1034,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       own.inputAudio, undefined, model.config.search ? undefined : CTC_CONSTRAINED_DECODE), durationSeconds: own.durationSeconds };
   }
 
-  /** LLM text of one lane's learned rows (Draft text): verbatim LFM3 rows, force-aligned on the lane's cached CTC scores. */
+  /** LLM text of one lane's learned rows (Draft text): LFM3 rows (llmRowText), force-aligned on the lane's cached CTC scores. */
   async function llmTextLane(taskId: string, { own, rows }: EncodedLane, decoder: Lfm3Decoder, declaration: TextDecoderDeclaration,
     model: E2EModel, resources: E2ETextResources, bundleIdentity: string, runtimeBuildSha256: string | undefined,
     callbacks?: InferenceCallbacks): Promise<RecognizedLane> {
@@ -1044,7 +1046,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       try { chunk = await transcribeLlmRow(own, rows, segmentIndex, decoder, declaration, model, resources, callbacks); }
       catch (error) {
         if (activePipelineSignal?.aborted) throw error;
-        // No CTC fallback: a row without LLM text must surface, not silently change decoder.
+        // A failed row must surface: no CTC fallback for errors (only a runaway text is replaced, by llmRowText).
         throw actionableError(`LLM text of row ${segmentIndex + 1}/${rows.length} for speaker "${own.lane}" ` +
           `(${(row.startSample / SAMPLE_RATE).toFixed(2)}–${(row.endSample / SAMPLE_RATE).toFixed(2)} s)`, error);
       }
@@ -1065,7 +1067,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
 
   function startTextDecoderDiagnostic(declaration: TextDecoderDeclaration | null): void {
     pipelineTextDecoder = declaration ? { declaration, runs: 0, stopped: 0, lengthLimited: 0, generatedTokens: 0,
-      prefillMs: 0, decodeMs: 0, decodeRuns: 0, draftedTokens: 0, acceptedTokens: 0, graphCapture: false } : null;
+      prefillMs: 0, decodeMs: 0, decodeRuns: 0, draftedTokens: 0, acceptedTokens: 0, graphCapture: false, ctcFallbackRows: 0 } : null;
   }
 
   function requireBundleIdentity(): string {
@@ -1144,7 +1146,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         runs: pipelineTextDecoder.runs, stopped: pipelineTextDecoder.stopped, lengthLimited: pipelineTextDecoder.lengthLimited,
         generatedTokens: pipelineTextDecoder.generatedTokens, prefillMs: pipelineTextDecoder.prefillMs, decodeMs: pipelineTextDecoder.decodeMs,
         decodeRuns: pipelineTextDecoder.decodeRuns, draftedTokens: pipelineTextDecoder.draftedTokens, acceptedTokens: pipelineTextDecoder.acceptedTokens,
-        graphCapture: pipelineTextDecoder.graphCapture,
+        graphCapture: pipelineTextDecoder.graphCapture, ctcFallbackRows: pipelineTextDecoder.ctcFallbackRows,
         decodeTokensPerSecond: pipelineTextDecoder.decodeMs > 0 ? pipelineTextDecoder.generatedTokens / (pipelineTextDecoder.decodeMs / 1000) : null }) } : {},
       verification: currentVerification ? Object.freeze({ ...currentVerification }) : null,
       audioInputs: Object.freeze([...pipelineAudioInputs]),

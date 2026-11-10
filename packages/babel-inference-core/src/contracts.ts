@@ -109,7 +109,8 @@ export interface L0LlmChunk {
   /** Absolute 640-sample lattice origin of the alignment window. */
   frameOriginSample: number;
   frames: number;
-  /** Exact decoder output (pieces joined by one space); units are re-derived from it by the literal parser. */
+  /** The row's stored text: the decoder output (pieces joined by one space) under llmRowText (the "Unnecessary ё" rule; a
+   * runaway row holds the row's CTC text instead); units are re-derived from it by the literal parser. */
   text: string;
   units: L0LlmUnit[];
   /** 'ctc': Viterbi forced alignment of the row's CTC targets; 'uniform': no finite alignment existed, units split the
@@ -144,7 +145,7 @@ export type L0E2ERecord = L0E2ERecordBase & ({
   /** Parallel to learned rows: one complete decode, or no chunk when the row owns no CTC frames. Empty text is retained. */
   segments: Array<{ chunks: L0E2EChunk[] }>;
 } | {
-  /** LLM row text (kept verbatim), CTC forced alignment for unit timing. */
+  /** LLM row text (rendered exactly as stored), CTC forced alignment for unit timing. */
   pipeline: 'shared-encoder-learned-rows-llm-v1';
   segments: Array<{ chunks: L0LlmChunk[] }>;
 });
