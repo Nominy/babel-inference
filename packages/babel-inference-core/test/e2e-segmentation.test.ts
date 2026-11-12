@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assembleSegmentationRows, originalSegmentationAudio, packSegmentationChunk, refineSegmentationRows,
-  segmentationCandidates, segmentationChunks, segmentationDbfs, segmentationEnergy, SEGMENTATION_DB_FLOOR,
-  type SegmentationRow } from '../src/e2e-segmentation';
+import { assembleSegmentationRows, loudestSegmentationPeer, originalSegmentationAudio, packSegmentationChunk, refineSegmentationRows,
+  segmentationCandidates, segmentationChunks, segmentationDbfs, segmentationEnergy, segmentationPeer, SEGMENTATION_DB_FLOOR,
+  type PackedSegmentationChunk, type SegmentationChunk, type SegmentationPeer, type SegmentationRow } from '../src/e2e-segmentation';
 import { createEdgeMelReader, createEdgeStatisticsAccumulator, decodeEdgeLogits, packEdgeWindows,
   segmentationEdgeRequests } from '../src/e2e-edge-frontend';
 
@@ -138,4 +138,106 @@ test('FP16 encoder chunks preserve raw bits and zero-fill mismatched peers witho
   assert.deepEqual(Array.from(packed.own), [0x3800, 0x4000, 0x0001, 0x8000, 0, 0, 0, 0]);
   assert.deepEqual(Array.from(packed.other), [0x4400, 0x4500, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(Array.from(packed.mask), [1, 1, 0, 0]);
+});
+
+/** A synthetic lane: `dim`-wide features whose every value is `id * 1000 + frame`, and 10 ms dBFS frames from `level`. */
+function syntheticLane(id: number, frames: number, level: (frame10ms: number) => number, dim = 4) {
+  const features = new Float32Array(frames * dim);
+  for (let frame = 0; frame < frames; frame++) features.fill(id * 1000 + frame, frame * dim, (frame + 1) * dim);
+  return { features, db: Float32Array.from({ length: frames * 4 }, (_, index) => level(index)) };
+}
+
+test('experimental 3-lane peer: each 40 ms frame takes the loudest other lane by its other_max, switching with loudness', () => {
+  const frames = 6, dim = 4;
+  // Lane 0 is the own lane. Lane 1 is loud in frames 0-2, lane 2 in frames 3-5; at frame 1 lane 2 has a louder MEAN but a
+  // quieter MAX than lane 1, so other_max (not the mean) decides; frame 4 ties at the max and keeps the earlier lane.
+  const own = syntheticLane(0, frames, () => -10, dim);
+  const one = syntheticLane(1, frames, i => (i < 12 ? -20 : -60), dim);
+  const two = syntheticLane(2, frames, i => (i < 4 ? -70 : i < 8 ? (i === 4 ? -30 : -22) : i >= 16 && i < 20 ? -60 : i < 12 ? -70 : -25), dim);
+  two.db[17] = -20; one.db[17] = -20;
+  const peer = loudestSegmentationPeer([one, two], frames, dim);
+  assert.deepEqual(Array.from(peer.sources), [0, 0, 0, 1, 0, 1]);
+  for (let frame = 0; frame < frames; frame++) {
+    const source = [one, two][peer.sources[frame]];
+    assert.deepEqual(Array.from(peer.features.subarray(frame * dim, (frame + 1) * dim)), Array.from(source.features.subarray(frame * dim, (frame + 1) * dim)));
+    assert.deepEqual(Array.from(peer.db.subarray(frame * 4, frame * 4 + 4)), Array.from(source.db.subarray(frame * 4, frame * 4 + 4)));
+  }
+  // The head's other_* energy channels are exactly the chosen lane's, frame by frame.
+  const energy = segmentationEnergy(own.db, peer.db, frames);
+  for (let frame = 0; frame < frames; frame++) {
+    const chosen = segmentationEnergy(own.db, [one, two][peer.sources[frame]].db, frames);
+    assert.deepEqual(Array.from(energy.subarray(frame * 6, frame * 6 + 6)), Array.from(chosen.subarray(frame * 6, frame * 6 + 6)));
+  }
+  // The edge head's peer column is the per-10 ms max over the other lanes.
+  assert.deepEqual(Array.from(peer.edgeDb), Array.from(one.db, (value, index) => Math.max(value, two.db[index])));
+  // Through segmentationPeer, lane 1's peer is chosen from lanes 0 and 2 (never itself).
+  const middle = segmentationPeer([own, one, two], 1, frames, dim, 'loudest')!;
+  assert.deepEqual(Array.from(middle.features.subarray(0, dim)), [0, 0, 0, 0]);
+});
+
+test('experimental peer: a shorter other lane contributes nothing past its end (floor dB, zero features)', () => {
+  const dim = 2, long = syntheticLane(1, 3, () => -40, dim), short = syntheticLane(2, 1, () => -5, dim);
+  const peer = loudestSegmentationPeer([short, long], 3, dim);
+  assert.deepEqual(Array.from(peer.sources), [0, 1, 1]);
+  assert.deepEqual(Array.from(peer.features), [2000, 2000, 1001, 1001, 1002, 1002]);
+  assert.equal(peer.edgeDb.length, 12);
+  assert.deepEqual(Array.from(peer.edgeDb.subarray(0, 4)), [-5, -5, -5, -5]);
+  assert.deepEqual(Array.from(peer.edgeDb.subarray(4)), new Array(8).fill(-40));
+});
+
+type HalfLane = { features: Uint16Array; db: Float32Array };
+/** The head inputs inferLearnedRows packs for `own` against `peer` (null: no peer). */
+function packWithPeer(own: HalfLane, peer: SegmentationPeer<Uint16Array> | null, chunk: SegmentationChunk): PackedSegmentationChunk<Uint16Array> {
+  return packSegmentationChunk(own.features, peer?.features ?? null, own.db, peer?.db ?? null, chunk);
+}
+
+test('one or two lanes: the peer is the other lane itself, so packed head and edge inputs are byte-identical', () => {
+  const frames = 900, dim = 768;
+  const lane = (seed: number) => {
+    const features = Uint16Array.from({ length: frames * dim }, (_, index) => (index * 2654435761 + seed) % 65536 & 0x7bff);
+    return { features, db: Float32Array.from({ length: frames * 4 - 3 * seed }, (_, index) => -90 + ((index * 37 + seed) % 80)) };
+  };
+  const lanes = [lane(1), lane(2)];
+  for (const laneIndex of [0, 1]) {
+    const own = lanes[laneIndex], other = lanes[1 - laneIndex];
+    const peer: SegmentationPeer<Uint16Array> = segmentationPeer(lanes, laneIndex, frames, dim)!;
+    assert.equal(peer.features, other.features);
+    assert.equal(peer.db, other.db);
+    assert.equal(peer.edgeDb, other.db);
+    for (const chunk of segmentationChunks(frames)) {
+      const before = packSegmentationChunk(own.features, other.features, own.db, other.db, chunk), after = packWithPeer(own, peer, chunk);
+      for (const key of ['own', 'other', 'energy', 'mask'] as const) {
+        assert.deepEqual(Buffer.from(after[key].buffer), Buffer.from(before[key].buffer));
+      }
+    }
+    const requests = [{ row: 0, kind: 0 as const, centre: 5 }, { row: 0, kind: 1 as const, centre: frames * 4 - 2 }];
+    const stats = { mean: new Float32Array(64), std: new Float32Array(64).fill(1) }, mel = (_: number, target: Float32Array) => target.fill(0.5);
+    const before = packEdgeWindows(requests, own.db, other.db, stats, mel), after = packEdgeWindows(requests, own.db, peer.edgeDb, stats, mel);
+    assert.deepEqual(Buffer.from(after.data.buffer), Buffer.from(before.data.buffer));
+    assert.deepEqual(Buffer.from(after.valid.buffer), Buffer.from(before.valid.buffer));
+  }
+  assert.equal(segmentationPeer([lanes[0]], 0, frames, dim), null);
+});
+
+test('silent 3+ lane mode packs every lane exactly as that lane timed alone; a missing mode is refused', () => {
+  const frames = 300, dim = 768;
+  const lane = (seed: number) => ({
+    features: Uint16Array.from({ length: frames * dim }, (_, index) => (index * 40503 + seed * 7919) % 65536 & 0x7bff),
+    db: Float32Array.from({ length: frames * 4 }, (_, index) => -90 + ((index * 13 + seed * 29) % 85))
+  });
+  const lanes = [lane(1), lane(2), lane(3)];
+  for (const [laneIndex, own] of lanes.entries()) {
+    const silent: SegmentationPeer<Uint16Array> | null = segmentationPeer(lanes, laneIndex, frames, dim, 'silent');
+    const alone: SegmentationPeer<Uint16Array> | null = segmentationPeer([own], 0, frames, dim);
+    assert.deepEqual([silent, alone], [null, null], 'silent mode feeds the head exactly the no-peer input of a lane timed alone');
+    for (const chunk of segmentationChunks(frames)) {
+      const packed = packWithPeer(own, silent, chunk), lone = packWithPeer(own, alone, chunk);
+      for (const key of ['own', 'other', 'energy', 'mask'] as const) assert.deepEqual(Buffer.from(packed[key].buffer), Buffer.from(lone[key].buffer));
+    }
+    const requests = [{ row: 0, kind: 0 as const, centre: 40 }];
+    const stats = { mean: new Float32Array(64), std: new Float32Array(64).fill(1) }, mel = (_: number, target: Float32Array) => target.fill(0.25);
+    assert.deepEqual(Buffer.from(packEdgeWindows(requests, own.db, silent?.edgeDb ?? null, stats, mel).data.buffer),
+      Buffer.from(packEdgeWindows(requests, own.db, alone?.edgeDb ?? null, stats, mel).data.buffer));
+  }
+  assert.throws(() => segmentationPeer(lanes, 0, frames, dim), /explicit multi-peer mode/);
 });

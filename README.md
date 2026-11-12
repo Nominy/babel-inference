@@ -188,6 +188,15 @@ tasks, two draft-text tasks and the latest retained encoder state. It exposes
 Task IDs are explicit. Timing/draft calls accept a lazy track source so a cached
 encoder result does not unnecessarily prepare or reload audio.
 
+Peer lanes: the learned row head reads a lane and one peer lane. One or two lanes
+use the other lane (or none) unchanged. Three to eight lanes need an explicit
+`{ multiPeer }` option (`MultiPeerMode`, else `LearnedSegmentationLaneLimitError`):
+`'silent'` packs every lane exactly as a lane timed alone; `'loudest'`
+(experimental) uses `loudestSegmentationPeer` from `/e2e-segmentation`: per 40 ms
+frame the other lane with the highest `other_max` (max of its four 10 ms dBFS
+frames, ties to the earlier lane) supplies `other_features` and the `other_*`
+energy, and the edge peer dB is the per-10 ms max over the other lanes.
+
 Create one instance per host realm. Gold's `src/core/inference-host.ts` composes
 it once for the offscreen host and volunteer; private/Studio browser realms use
 the same implementation with their own instance. The shared ORT queue remains

@@ -1,10 +1,13 @@
-import type { LocalInferenceProgress, LocalModelVerification } from '@nominy/babel-inference-core/contracts';
+import type { LocalInferenceProgress, LocalModelVerification, MultiPeerMode } from '@nominy/babel-inference-core/contracts';
 
 export type InferenceTextDecoder = 'bundle' | 'ctc' | 'llm';
 export interface InferenceAudioTrack { readonly originalBlob?: Blob }
 export interface PreparedInferenceTrack { readonly lane: string; readonly audio: InferenceAudioTrack }
 /** Prepared lazily after pipeline admission; retained encoder state can make audio preparation unnecessary. */
 export type InferenceTrackSource = () => readonly PreparedInferenceTrack[];
+/** `multiPeer` admits three or more lanes with that peer rule (contracts MultiPeerMode); it changes nothing for one or
+ * two lanes. */
+export interface InferenceLaneOptions { readonly multiPeer?: MultiPeerMode }
 export type InferenceQueueStatus =
   | { requestId: string; status: 'preparing' }
   | { requestId: string; status: 'queued'; position: number; queuedCount: number }

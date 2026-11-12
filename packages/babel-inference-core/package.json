@@ -16,6 +16,10 @@
       "types": "./src/errors.ts",
       "default": "./src/errors.ts"
     },
+    "./lane-errors": {
+      "types": "./src/lane-errors.ts",
+      "default": "./src/lane-errors.ts"
+    },
     "./audio-dsp": {
       "types": "./src/audio-dsp.ts",
       "default": "./src/audio-dsp.ts"

@@ -1,4 +1,5 @@
 import { resamplePoly } from './audio-dsp';
+import type { MultiPeerMode } from './contracts';
 
 /** Inference-only port of segmentation_head.py and segmentation_edges.py (accepted v1).
  * All clocks start at original track time zero. No activity-based admission, labels,
@@ -86,6 +87,61 @@ export function packSegmentationChunk(own: Float32Array | Uint16Array, other: Fl
   const energy = new Float32Array(chunk.frames * 6), mask = new Uint8Array(chunk.frames);
   energy.set(segmentationEnergy(ownDb, otherDb, count, chunk.start)); mask.fill(1, 0, count);
   return { own: a, other: b, energy, mask };
+}
+
+/** The peer lane of one own lane: `features` and `db` feed the segmentation head (other_features, other_* energy),
+ * `edgeDb` the edge head's peer dB column. */
+export interface SegmentationPeer<T extends Float32Array | Uint16Array> { features: T; db: Float32Array; edgeDb: Float32Array }
+export interface SegmentationPeerLane<T extends Float32Array | Uint16Array> { features: T; db: Float32Array }
+
+/** The peer of lane `laneIndex`. One or two lanes: the other lane itself (or none), unchanged. Three or more lanes, by
+ * the caller's explicit `mode`: 'silent' returns no peer, so each lane is packed exactly as a lane timed alone (zero
+ * other_features, digital-silence floor other_* energy and edge peer dB: packSegmentationChunk, segmentationEnergy,
+ * packEdgeWindows with a null peer); 'loudest' returns the experimental loudestSegmentationPeer. */
+export function segmentationPeer<T extends Float32Array | Uint16Array>(lanes: readonly SegmentationPeerLane<T>[],
+  laneIndex: number, frames: number, dim = 768, mode?: MultiPeerMode): SegmentationPeer<T> | null {
+  if (lanes.length <= 2) {
+    const other = lanes[1 - laneIndex];
+    return other ? { features: other.features, db: other.db, edgeDb: other.db } : null;
+  }
+  if (mode === 'silent') return null;
+  if (mode === 'loudest') return loudestSegmentationPeer(lanes.filter((_, index) => index !== laneIndex), frames, dim);
+  throw new Error('Three or more speaker lanes need an explicit multi-peer mode.');
+}
+
+/** Experimental N >= 3 peer. SegmentationHead v1 reads ONE peer lane; with three or more speakers each lane's peer is
+ * synthesized from the other lanes, per 40 ms head frame t (no extra encoder pass: every lane is encoded once):
+ * - source: the other lane with the highest other_max energy at t, i.e. the max of its four 10 ms dBFS frames
+ *   4t..4t+3 with missing frames at the digital-silence floor (exactly segmentationEnergy's other_max); ties keep
+ *   the earliest lane in request order;
+ * - other_features[t]: that lane's encoder features at t (zeros past its end, like a shorter pair peer);
+ * - peer dB frames 4t..4t+3: that lane's, so other_max, other_mean and both differences are its values;
+ * - edge head peer dB column: the max over the other lanes' dB at each 10 ms frame (floor where none has one).
+ * `sources[t]` is the index (into `others`) of the lane chosen at t. */
+export function loudestSegmentationPeer<T extends Float32Array | Uint16Array>(others: readonly SegmentationPeerLane<T>[],
+  frames: number, dim = 768): SegmentationPeer<T> & { sources: Uint8Array } {
+  if (others.length < 2 || others.length > 255) throw new Error('The loudest-peer rule needs two or more other lanes.');
+  const half = others[0].features instanceof Uint16Array;
+  if (others.some(other => (other.features instanceof Uint16Array) !== half || other.features.length % dim)) {
+    throw new Error('Peer lanes must share storage dtype and hold whole encoder feature frames.');
+  }
+  const floor = f(SEGMENTATION_DB_FLOOR), Storage = half ? Uint16Array : Float32Array;
+  const features = new Storage(frames * dim) as T, db = new Float32Array(frames * 4), sources = new Uint8Array(frames);
+  for (let t = 0; t < frames; t++) {
+    let best = 0, loudest = -Infinity;
+    for (let lane = 0; lane < others.length; lane++) {
+      let max = -Infinity;
+      for (let j = 0; j < 4; j++) max = Math.max(max, others[lane].db[t * 4 + j] ?? floor);
+      if (max > loudest) { best = lane; loudest = max; }
+    }
+    const source = others[best];
+    sources[t] = best;
+    for (let j = 0; j < 4; j++) db[t * 4 + j] = source.db[t * 4 + j] ?? floor;
+    if ((t + 1) * dim <= source.features.length) features.set(source.features.subarray(t * dim, (t + 1) * dim), t * dim);
+  }
+  const edgeDb = new Float32Array(Math.max(...others.map(other => other.db.length))).fill(floor);
+  for (const other of others) for (let i = 0; i < other.db.length; i++) edgeDb[i] = Math.max(edgeDb[i], other.db[i]);
+  return { features, db, edgeDb, sources };
 }
 
 export function segmentationActivityThreshold(db: Float32Array): number {

@@ -114,3 +114,22 @@ test('disposed runtime rejects all public resource operations before consulting 
   for (const call of calls) await assert.rejects(call());
   assert.equal(reads, 0);
 });
+
+test('cached draft text is keyed on the 3+ lane peer rule: silent→silent hits, silent→loudest misses, 1–2 lanes ignore it', async () => {
+  const runtime = createInferenceRuntime(dependencies({ getDescriptor: async () => descriptor('bundle'),
+    getFile: async () => null }));
+  try {
+    await runtime.testing.ensureCurrentBundle();
+    const timing = (lanes: number, multiPeer?: 'silent'): L0TimingResponse => ({ taskId: 'task',
+      tracks: Array.from({ length: lanes }, (_, index) => ({ lane: `lane-${index}`, tokens: [], segments: [], pcmSha256: 'a'.repeat(64), sampleRate: 16000 })),
+      summary: {}, models: multiPeer ? { multiPeer } : {} });
+    const silent = timing(3, 'silent');
+    runtime.testing.draftTextCache.set('task', { identity: 'bundle', timing: silent, lanes: new Map(), multiPeer: 'silent' });
+    assert.equal(await runtime.generateDraftText('task', null, 'bundle', undefined, undefined, { multiPeer: 'silent' }), silent);
+    // Another rule misses the cache: with no audio and no models it cannot be produced, so it fails instead of reusing.
+    await assert.rejects(runtime.generateDraftText('task', null, 'bundle', undefined, undefined, { multiPeer: 'loudest' }));
+    const pair = timing(2);
+    runtime.testing.draftTextCache.set('task', { identity: 'bundle', timing: pair, lanes: new Map() });
+    assert.equal(await runtime.generateDraftText('task', null, 'bundle', undefined, undefined, { multiPeer: 'loudest' }), pair);
+  } finally { await runtime.dispose(); }
+});

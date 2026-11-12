@@ -4,7 +4,7 @@ import { ASR_MEL_BINS as MEL_BINS, featureFrameCount, parseAsrFrontend, type Asr
 import { LocalAsrFrontendClient } from '@nominy/babel-inference-core/asr-frontend-client';
 import { float32ToFloat16 } from '@nominy/babel-inference-core/audio-dsp';
 import { originalSegmentationAudio, segmentationDbfs, segmentationChunks, packSegmentationChunk,
-  segmentationCandidates, assembleSegmentationRows } from '@nominy/babel-inference-core/e2e-segmentation';
+  segmentationCandidates, assembleSegmentationRows, segmentationPeer, type SegmentationPeer } from '@nominy/babel-inference-core/e2e-segmentation';
 import { createEdgeMelReader, createEdgeStatisticsAccumulator, segmentationEdgeRequests, packEdgeWindows,
   decodeEdgeLogits, edgeHalfToFloat } from '@nominy/babel-inference-core/e2e-edge-frontend';
 import { SHARED_FEATURE_DIM, SHARED_FRAME_SAMPLES, sharedFrameCount, sharedEncoderWindows, rowDecodeWindow, rowFrameSpan,
@@ -25,15 +25,18 @@ import {
   type E2ERuntimeSidecar
 } from '@nominy/babel-inference-core/e2e-record';
 import { LocalDraftTextUnavailableError, LocalTimingUnavailableError } from '@nominy/babel-inference-core/errors';
+import { LEARNED_SEGMENTATION_MAX_LANES, LearnedSegmentationLaneLimitError, SpeakerLaneLimitError } from '@nominy/babel-inference-core/lane-errors';
 import {
   GpuRunAudit, largestInitializerBytes, validatePlacementPolicy, LOCAL_NEURAL_SESSION_POLICY,
   type GraphPlacementDiagnostic, type PlacementGraph, type PlacementPolicy
 } from '@nominy/babel-ort-webgpu/placement';
-import type {
-  L0AudioInputProvenance, L0DraftResponse, L0LlmChunk, L0TimingResponse, L0TimingTrack, LocalInferenceProgress, LocalModelVerification
+import {
+  isMultiPeerMode, lanePeerRule, MAX_SPEAKER_LANES, timingPeerRule, type L0AudioInputProvenance, type L0DraftResponse, type L0LlmChunk, type L0TimingResponse, type L0TimingTrack,
+  type LocalInferenceProgress, type LocalModelVerification, type MultiPeerMode
 } from '@nominy/babel-inference-core/contracts';
 import type { E2EDraftRowRequest } from '@nominy/babel-inference-core/e2e-record';
-import type { InferenceRuntimeDependencies, InferenceTextDecoder, InferenceTrackSource, InferenceAudioTrack, InferenceCallbacks, InferenceQueueStatus } from './host';
+import type { InferenceRuntimeDependencies, InferenceTextDecoder, InferenceTrackSource, InferenceAudioTrack, InferenceCallbacks, InferenceQueueStatus,
+  InferenceLaneOptions } from './host';
 import type { LocalTranscriptResult, LocalAdapterDiagnostic, LocalGraphPlacementDiagnostic, LocalExecutionDiagnostic } from './types';
 
 
@@ -93,7 +96,8 @@ interface HardwareGpuDevice extends Pick<GPUDevice, 'createCommandEncoder' | 'cr
   createBuffer(descriptor: GPUBufferDescriptor): GPUBuffer;
 }
 type HardwareGpuAdapter = GPUAdapter & { readonly isFallbackAdapter?: boolean };
-type CachedTask = { identity: string; timing: L0TimingResponse; lanes: Map<string, CachedLane> };
+/** `multiPeer`: the peer rule of a 3+ lane run (lanePeerRule), part of its cache identity; absent for one or two lanes. */
+type CachedTask = { identity: string; timing: L0TimingResponse; lanes: Map<string, CachedLane>; multiPeer?: MultiPeerMode };
 /** Own one instance per host realm; the shared ORT queue serializes acoustic and enhancement dispatches. */
 export function createInferenceRuntime(dependencies: InferenceRuntimeDependencies) {
   const INFERENCE_RELEASE = dependencies.release;
@@ -124,7 +128,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   const draftTextCache = new Map<string, CachedTask>();
   /** Encoder state of the latest timing run, kept so its draft text needs no second encoder pass (one task only: two
    * lanes of features, CTC scores and PCM are tens of megabytes). */
-  let retainedEncoding: { taskId: string; identity: string; lanes: EncodedLane[] } | null = null;
+  let retainedEncoding: { taskId: string; identity: string; lanes: EncodedLane[]; multiPeer?: MultiPeerMode } | null = null;
   let currentBundleIdentity: string | null = null;
   let currentBundleFiles: ReadonlySet<string> = new Set();
   let gpuPromise: Promise<void> | null = null;
@@ -854,12 +858,12 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     return promise;
   }
 
-  async function inferLearnedRows(own: SharedLane, other: SharedLane | null, callbacks?: InferenceCallbacks): Promise<LearnedRow[]> {
+  async function inferLearnedRows(own: SharedLane, peer: SegmentationPeer<Uint16Array> | null, callbacks?: InferenceCallbacks): Promise<LearnedRow[]> {
     if (!own.frames) return [];
     const sidecar = await getSegmentationModel(), session = await getNeuralSession('segmentation');
     const probabilities = new Float32Array(own.frames * 3);
     for (const chunk of segmentationChunks(own.frames)) {
-      const packed = packSegmentationChunk(own.features, other?.features ?? null, own.db, other?.db ?? null, chunk);
+      const packed = packSegmentationChunk(own.features, peer?.features ?? null, own.db, peer?.db ?? null, chunk);
       const inputs = {
         own_features: new ort.Tensor('float16', packed.own, [1, chunk.frames, SHARED_FEATURE_DIM]),
         other_features: new ort.Tensor('float16', packed.other, [1, chunk.frames, SHARED_FEATURE_DIM]),
@@ -909,7 +913,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const edgeSession = await getNeuralSession('edges');
     for (let first = 0; first < requests.length; first += 64) {
       const batch = requests.slice(first, first + 64);
-      const packed = packEdgeWindows(batch, own.db, other?.db ?? null, stats, (frame, target) => {
+      const packed = packEdgeWindows(batch, own.db, peer?.edgeDb ?? null, stats, (frame, target) => {
         for (let band = 0; band < 64; band++) target[band] = edgeHalfToFloat(mel[frame * 64 + band]);
       });
       const input = new ort.Tensor('float32', packed.data, [batch.length, 61, 71]);
@@ -988,11 +992,15 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   }
 
   /** Encode every lane (the learned rows of each lane read its peer's features), then learn each lane's rows. `onLane`
-   * runs right after a lane's rows, so row text keeps the original lane-by-lane progress order. */
+   * runs right after a lane's rows, so row text keeps the original lane-by-lane progress order. One or two lanes: the
+   * peer is the other lane. Three or more: only with an explicit `multiPeer` mode (segmentationPeer). */
   async function encodeLanes(tracks: readonly { lane: string; audio: InferenceAudioTrack }[], maxDurationSeconds: number | null,
     model: E2EModel, angles: boolean, callbacks: InferenceCallbacks | undefined,
-    onLane: (lane: EncodedLane) => Promise<void>): Promise<EncodedLane[]> {
-    if (tracks.length < 1 || tracks.length > 2) throw new Error('Shared learned segmentation requires one or two full speaker lanes on a common origin.');
+    onLane: (lane: EncodedLane) => Promise<void>, multiPeer?: MultiPeerMode): Promise<EncodedLane[]> {
+    if (tracks.length > MAX_SPEAKER_LANES) throw new SpeakerLaneLimitError(tracks.length);
+    // SegmentationHead v1 reads one peer lane: more speakers need an explicit multi-peer mode.
+    if (tracks.length > LEARNED_SEGMENTATION_MAX_LANES && !isMultiPeerMode(multiPeer)) throw new LearnedSegmentationLaneLimitError(tracks.length);
+    if (tracks.length < 1) throw new Error('Shared learned segmentation requires one or two full speaker lanes on a common origin.');
     // A benchmark batch may run several recordings inside one admitted pipeline.
     // Report only graphs requested by this recording, never a prior clip's edge run.
     requestedGraphs.clear();
@@ -1002,9 +1010,9 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const shared: SharedLane[] = [], encoded: EncodedLane[] = [];
     for (const track of tracks) shared.push(await encodeSharedLane(track.lane, track.audio, maxDurationSeconds, model, angles, callbacks));
     for (let laneIndex = 0; laneIndex < shared.length; laneIndex++) {
-      const own = shared[laneIndex], other = shared[1 - laneIndex] ?? null;
+      const own = shared[laneIndex];
       activePipelineLane = own.lane;
-      const lane = { own, rows: await inferLearnedRows(own, other, callbacks) };
+      const lane = { own, rows: await inferLearnedRows(own, segmentationPeer(shared, laneIndex, own.frames, SHARED_FEATURE_DIM, multiPeer), callbacks) };
       encoded.push(lane);
       await onLane(lane);
     }
@@ -1201,6 +1209,14 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     try { callbacks?.onQueueStatus?.(status); } catch { /* Observational queue UI must not affect inference. */ }
   }
 
+  /** One- and two-lane results carry no peer rule, so their records and cache entries are unchanged. */
+  function withPeerRule(models: Record<string, unknown>, multiPeer: MultiPeerMode | undefined): Record<string, unknown> {
+    return multiPeer ? Object.freeze({ ...models, multiPeer }) : models;
+  }
+  function peerRuleField(multiPeer: MultiPeerMode | undefined): { multiPeer?: MultiPeerMode } {
+    return multiPeer ? { multiPeer } : {};
+  }
+
   function cacheTask(cache: Map<string, CachedTask>, taskId: string, entry: CachedTask): void {
     cache.delete(taskId); cache.set(taskId, entry);
     if (cache.size > 2) cache.delete(cache.keys().next().value!);
@@ -1217,7 +1233,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   /** Timestamps: encoder, learned rows and CTC timing words only. The LLM never runs here; Draft text is
    * generateDraftText, which reuses this run's retained encoder state. */
    async function generateTiming(taskId: string, getTracks: InferenceTrackSource,
-    callbacks?: InferenceCallbacks, signal?: AbortSignal): Promise<L0TimingResponse> {
+    callbacks?: InferenceCallbacks, signal?: AbortSignal, options: InferenceLaneOptions = {}): Promise<L0TimingResponse> {
     assertOpen();
     const requestId = `browser-local:${taskId}`, queuedAt = performance.now();
     emitTimingStatus(callbacks, { requestId, status: 'preparing' });
@@ -1233,12 +1249,14 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       const words = await timingWordModel(model), recognized: RecognizedLane[] = [];
       const encoded = await encodeLanes(prepared, null, model, Boolean(model.angleLogits), callbacks, async lane => {
         recognized.push(await timingWordLane(taskId, lane, words, resources, bundleIdentity, runtimeBuildSha256, callbacks));
-      });
+      }, options.multiPeer);
       activePipelineLane = undefined;
-      const { timing, lanes } = timingResponse(taskId, recognized, startedAt, modelsSummary('ctc', null, Boolean(words.config.search)));
-      cacheTask(taskCache, taskId, { identity, timing, lanes });
+      const multiPeer = lanePeerRule(prepared.length, options.multiPeer);
+      const { timing, lanes } = timingResponse(taskId, recognized, startedAt,
+        withPeerRule(modelsSummary('ctc', null, Boolean(words.config.search)), multiPeer));
+      cacheTask(taskCache, taskId, { identity, timing, lanes, ...peerRuleField(multiPeer) });
       draftTextCache.delete(taskId);
-      retainedEncoding = { taskId, identity, lanes: encoded };
+      retainedEncoding = { taskId, identity, lanes: encoded, ...peerRuleField(multiPeer) };
       emitTimingStatus(callbacks, { requestId, status: 'completed', position: 0, queuedCount: 0 });
       return timing;
     }, callbacks, taskId, signal);
@@ -1256,14 +1274,16 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   /** LLM Draft text of a task's learned rows. Reuses the timing run's retained encoder state; without it, encodes the
    * task's Original audio again (the same learned rows and row ids). L2 reviewers who never draft never pay for it. */
    async function generateDraftText(taskId: string, getTracks: InferenceTrackSource | null, textDecoder: InferenceTextDecoder = 'bundle',
-    callbacks?: InferenceCallbacks, signal?: AbortSignal): Promise<L0TimingResponse> {
+    callbacks?: InferenceCallbacks, signal?: AbortSignal, options: InferenceLaneOptions = {}): Promise<L0TimingResponse> {
     return runLocalPipeline(async () => {
       const startedAt = performance.now(), identity = await ensureCurrentBundle();
+      // A draft text, or retained encoder state, made under another 3+ lane peer rule is not this request's.
       const cached = draftTextCache.get(taskId);
-      if (cached?.identity === identity) return cached.timing;
+      if (cached?.identity === identity && cached.multiPeer === lanePeerRule(cached.timing.tracks.length, options.multiPeer)) return cached.timing;
       const { mode, declaration } = await resolveTextDecoder(textDecoder);
       if (mode !== 'llm' || !declaration) throw new Error('Draft text uses the timing words when the text model is CTC.');
-      const retained = retainedEncoding?.taskId === taskId && retainedEncoding.identity === identity ? retainedEncoding.lanes : null;
+      const retained = retainedEncoding?.taskId === taskId && retainedEncoding.identity === identity &&
+        retainedEncoding.multiPeer === lanePeerRule(retainedEncoding.lanes.length, options.multiPeer) ? retainedEncoding.lanes : null;
       if (!retained && !getTracks) throw new LocalDraftTextUnavailableError(taskId);
       const runtimeBuildSha256 = getLocalOrtRuntimeBuildSha256(), bundleIdentity = requireBundleIdentity();
       startTextDecoderDiagnostic(declaration);
@@ -1280,11 +1300,12 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
           await draftLane(lane);
         }
       } else {
-        await encodeLanes(getTracks!(), null, model, false, callbacks, draftLane);
+        await encodeLanes(getTracks!(), null, model, false, callbacks, draftLane, options.multiPeer);
       }
       activePipelineLane = undefined;
-      const { timing, lanes } = timingResponse(taskId, recognized, startedAt, modelsSummary('llm', declaration));
-      cacheTask(draftTextCache, taskId, { identity, timing, lanes });
+      const multiPeer = lanePeerRule(recognized.length, options.multiPeer);
+      const { timing, lanes } = timingResponse(taskId, recognized, startedAt, withPeerRule(modelsSummary('llm', declaration), multiPeer));
+      cacheTask(draftTextCache, taskId, { identity, timing, lanes, ...peerRuleField(multiPeer) });
       if (retainedEncoding?.taskId === taskId) retainedEncoding = null;
       return timing;
     }, callbacks, taskId, signal);
@@ -1324,7 +1345,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     timing: L0TimingResponse | undefined, hydrate: (timing: L0TimingResponse) => Promise<Map<string, CachedLane>>): Promise<CachedTask> {
     const cached = cache.get(taskId);
     if (timing && (!cached || cached.identity !== identity || !timingMatchesCached(timing, cached))) {
-      const hydrated = { identity, timing, lanes: await hydrate(timing) };
+      const hydrated = { identity, timing, lanes: await hydrate(timing), ...peerRuleField(timingPeerRule(timing)) };
       cacheTask(cache, taskId, hydrated);
       return hydrated;
     }
@@ -1374,6 +1395,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     recordProvenance,
     timingMatchesCached,
     resolveCachedTask,
+    draftTextCache,
     tensorScores,
     ensureCurrentBundle,
     getE2EModel,

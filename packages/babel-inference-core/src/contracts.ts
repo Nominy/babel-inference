@@ -1,5 +1,35 @@
 /** Inference contracts shared by hosts: progress, model verification, timing/draft responses and persisted e2e decode
  * records. Extension settings and editor DTOs stay with their extension. */
+/** Speaker lanes a task may carry end to end (Babel's native editor sorts 3+ participant recordings into lanes). */
+export const MAX_SPEAKER_LANES = 8;
+
+/** Peer rule for three or more speaker lanes (e2e-segmentation segmentationPeer), carried explicitly by requests as
+ * `multiPeer`; without it, more than two lanes are refused. 'silent': every lane is timed with no peer, exactly as a
+ * lane timed alone. 'loudest' (experimental): the per-frame loudest other lane (loudestSegmentationPeer). */
+export type MultiPeerMode = 'silent' | 'loudest';
+
+export function isMultiPeerMode(value: unknown): value is MultiPeerMode {
+  return value === 'silent' || value === 'loudest';
+}
+
+/** The peer rule a run of `laneCount` lanes uses: the requested mode for three or more lanes, none for one or two (so
+ * their cache identities, requests and records are unchanged). Part of every timing/draft-text cache identity. */
+export function lanePeerRule(laneCount: number, multiPeer: MultiPeerMode | undefined): MultiPeerMode | undefined {
+  return laneCount > 2 ? multiPeer : undefined;
+}
+
+/** The peer rule a timing or draft-text response was made with (`models.multiPeer`, recorded for three or more lanes). */
+export function timingPeerRule(timing: Pick<L0TimingResponse, 'tracks' | 'models'>): MultiPeerMode | undefined {
+  const rule = timing.models?.multiPeer;
+  return timing.tracks.length > 2 && isMultiPeerMode(rule) ? rule : undefined;
+}
+
+/** A lane's multipart/wire field: `audio:1` … `audio:N`, 1-based in lane order, N ≤ MAX_SPEAKER_LANES. */
+export function isSpeakerLaneFieldName(value: unknown): value is `audio:${number}` {
+  if (typeof value !== 'string' || !/^audio:[1-9][0-9]*$/.test(value)) return false;
+  return Number(value.slice('audio:'.length)) <= MAX_SPEAKER_LANES;
+}
+
 export interface LocalModelVerification {
   profile: 'strict-tensor-parity-v1' | 'fp16-semantic-preflight-v1';
   strictNumericPass: boolean;

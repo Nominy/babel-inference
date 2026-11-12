@@ -16,4 +16,10 @@ This repo has no rules of its own yet. Its packages implement behaviour that con
   Guarded by Gold `tests/local-model-runtime-llm.test.ts` — `contract C-TEXT-2: a runaway LLM row is drafted from its CTC text and counted; other rows keep the decoder text under the ё rule`
   and here by `packages/babel-inference-core/test/e2e-record-llm.test.ts` — `contract C-TEXT-2: an LLM row keeps the decoder text under the ё rule; a runaway row is stored as the row CTC text and counted`.
 
+### Note — 3+ speaker peer rule (experimental, not a contract rule)
+`@nominy/babel-inference-core/e2e-segmentation` `segmentationPeer` keeps the one/two-lane peer unchanged (packed head
+and edge inputs byte-identical, tested in `test/e2e-segmentation.test.ts`) and, for three or more lanes, applies the
+caller's explicit `MultiPeerMode`: `'silent'` (each lane as if timed alone) or `'loudest'` (per-frame loudest other
+lane). Gold exposes it as the “3+ speaker drafts” setting; see the README.
+
 A change here that breaks a consumer contract test is a defect here, not in the consumer test.
