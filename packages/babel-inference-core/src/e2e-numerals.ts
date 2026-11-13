@@ -67,3 +67,12 @@ export function e2eOrdinalSuffix(spoken: string, nextWord: string, resources: E2
     || resources.morphology.lookup(following).dateWord || last.length < 2) return '';
   return '-' + (/[аеёиоуыэюя]/u.test(last[last.length - 2]) ? last.slice(-1) : last.slice(-2));
 }
+/** "пол<ordinal>" clock times: полдевятого -> 8:30, полпервого -> 12:30; undefined for anything else. */
+export function e2eHalfHourClock(spoken: string, resources: E2ETextResources): string | undefined {
+  const half = /^пол[- ]?([а-яё]+)$/iu.exec(spoken.trim());
+  if (!half) return undefined;
+  const lemma = numeralLemma(half[1]!, resources);
+  const part = Object.hasOwn(resources.numeralValues, lemma) ? resources.numeralValues[lemma] : undefined;
+  if (part?.kind !== 'ordinal' || part.value < 1 || part.value > 12) return undefined;
+  return `${part.value === 1 ? 12 : part.value - 1}:30`;
+}

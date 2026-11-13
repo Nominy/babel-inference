@@ -97,6 +97,10 @@ export interface Lfm3TextDecoderDeclaration {
   readonly wholeRowMaxSeconds?: number;
   /** Lossless speculative decoding with CTC-text drafts (lfm3-merges.bin tokenizes them); absent = token-by-token. */
   readonly speculative?: { readonly merges: string; readonly maxDraftTokens: number; readonly maxRunTokens: number };
+  /** The decoder was trained to read the row's CTC text: the user turn carries `label` + that text (NFKC, single
+   * spaces) after the audio. Needs `speculative` (its merge table tokenizes the text; a table with every tokenizer
+   * merge keeps Latin words exact). Absent = audio only. */
+  readonly ctcHint?: { readonly label: string };
   /** Static KV geometry of the graph-capture decoder graph: global-attention caches hold `maxPositions` positions,
    * sliding-window layers a ring of `localWindow` slots (the window size baked into the graph). */
   readonly staticKv: Lfm3StaticKv;
@@ -106,8 +110,9 @@ export interface Lfm3StaticKv { readonly maxPositions: number; readonly localWin
 
 /** Validates e2e/text-decoder.json: `{ schema, default, llm: { precision, textAssets, vocab, graph, externalData,
  * staticKv: { maxPositions (256-16384), localWindow (1-maxPositions) }, [encoder: { patch, patchIndex, sidecar }],
- * [wholeRowMaxSeconds], [speculative: { merges, maxDraftTokens (1-64), maxRunTokens (2-65) }] } }`; every named file
- * must be a bundle file (`files`: manifest paths, already validated as safe). */
+ * [wholeRowMaxSeconds], [speculative: { merges, maxDraftTokens (1-64), maxRunTokens (2-65) }],
+ * [ctcHint: { label (1-64 characters) }, only with speculative] } }`; every named file must be a bundle file
+ * (`files`: manifest paths, already validated as safe). */
 export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlySet<string>): Lfm3TextDecoderDeclaration {
   const document = section(value, LFM3_TEXT_DECODER_PATH), llm = section(document.llm, `${LFM3_TEXT_DECODER_PATH} llm`);
   const bundled = (file: unknown): file is string => typeof file === 'string' && files.has(file);
@@ -116,6 +121,7 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
   const wholeRow = llm.wholeRowMaxSeconds;
   const speculative = llm.speculative === undefined ? undefined : section(llm.speculative, `${LFM3_TEXT_DECODER_PATH} llm.speculative`);
   const staticKv = section(llm.staticKv, `${LFM3_TEXT_DECODER_PATH} llm.staticKv`);
+  const ctcHint = llm.ctcHint === undefined ? undefined : section(llm.ctcHint, `${LFM3_TEXT_DECODER_PATH} llm.ctcHint`);
   const bounded = (value: unknown, max: number) => Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= max;
   if (document.schema !== LFM3_TEXT_DECODER_SCHEMA || (document.default !== 'llm' && document.default !== 'ctc') ||
       typeof llm.precision !== 'string' || !llm.precision || !bundled(llm.textAssets) || !bundled(llm.vocab) || !bundled(llm.graph) ||
@@ -129,7 +135,8 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
       (wholeRow !== undefined && (typeof wholeRow !== 'number' || !Number.isFinite(wholeRow) || wholeRow <= 20 ||
         wholeRow > LFM3_MAX_WHOLE_ROW_SECONDS)) ||
       (speculative && (speculative.merges !== LFM3_MERGES_PATH || !bundled(speculative.merges) ||
-        !bounded(speculative.maxDraftTokens, 64) || !bounded(speculative.maxRunTokens, 65) || speculative.maxRunTokens === 1))) {
+        !bounded(speculative.maxDraftTokens, 64) || !bounded(speculative.maxRunTokens, 65) || speculative.maxRunTokens === 1)) ||
+      (ctcHint && (!speculative || typeof ctcHint.label !== 'string' || !ctcHint.label || ctcHint.label.length > 64))) {
     throw new Error(`${LFM3_TEXT_DECODER_PATH} is unsupported or names files missing from the model bundle.`);
   }
   return Object.freeze({ default: document.default, precision: llm.precision, textAssets: llm.textAssets, vocab: llm.vocab, graph: llm.graph,
@@ -140,7 +147,8 @@ export function parseLfm3TextDecoderDeclaration(value: unknown, files: ReadonlyS
       sidecar: encoder.sidecar as string }) } : {},
     ...wholeRow !== undefined ? { wholeRowMaxSeconds: wholeRow as number } : {},
     ...speculative ? { speculative: Object.freeze({ merges: speculative.merges as string, maxDraftTokens: speculative.maxDraftTokens as number,
-      maxRunTokens: speculative.maxRunTokens as number }) } : {} });
+      maxRunTokens: speculative.maxRunTokens as number }) } : {},
+    ...ctcHint ? { ctcHint: Object.freeze({ label: ctcHint.label as string }) } : {} });
 }
 
 export interface Lfm3GraphPatchIndex {
@@ -199,11 +207,20 @@ export function lfm3AudioTokenCount(assets: Lfm3TextAssets, samples: number): nu
   return Math.ceil(frames / encoderStride);
 }
 
-/** Prompt ids for N audio rows: prefix + N x audioToken + suffix (literal ASR prompt, generation prompt appended). */
-export function lfm3PromptIds(assets: Lfm3TextAssets, audioTokens: number): number[] {
+/** Prompt ids for N audio rows: prefix + N x audioToken + hint + suffix (literal ASR prompt, generation prompt
+ * appended). `hint`: token ids of a text item after the audio in the user turn (the HF chat template puts it there
+ * with nothing in between); empty = audio only. */
+export function lfm3PromptIds(assets: Lfm3TextAssets, audioTokens: number, hint: readonly number[] = []): number[] {
   if (!Number.isSafeInteger(audioTokens) || audioTokens < 1) throw new RangeError('LFM3 prompt needs at least one audio token.');
   const { prefix, audioToken, suffix } = assets.prompt;
-  return [...prefix, ...new Array<number>(audioTokens).fill(audioToken), ...suffix];
+  if (hint.some(id => !Number.isSafeInteger(id) || id < 0 || id === audioToken)) throw new RangeError('LFM3 prompt hint must be text token ids.');
+  return [...prefix, ...new Array<number>(audioTokens).fill(audioToken), ...hint, ...suffix];
+}
+
+/** The text shown to a decoder that declares `ctcHint`: the CTC text as the adapter was trained to read it. */
+export function lfm3CtcHintText(label: string, ctcText: string): string {
+  const text = ctcText.normalize('NFKC').split(/\s+/).filter(Boolean).join(' ');
+  return text ? label + text : '';
 }
 
 /** PyTorch reference cap: int(base + perSecond * seconds). */
@@ -393,6 +410,9 @@ export interface Lfm3GenerateOptions {
    * `speculation`. */
   readonly onLogits?: (logits: Float32Array, index: number) => void;
   readonly speculation?: Lfm3Speculation;
+  /** Token ids of the text shown after the audio (declared `ctcHint`). A hint that does not fit the static cache
+   * together with the row's token limit is left out (`Lfm3Generation.hintTokens` 0). */
+  readonly hint?: readonly number[];
 }
 
 export interface Lfm3Generation {
@@ -403,6 +423,8 @@ export interface Lfm3Generation {
   readonly stoppedBy: 'stop' | 'length';
   readonly stopId: number | null;
   readonly promptTokens: number;
+  /** Hint tokens in the prompt (0: none given, or left out because the row would not fit the static cache). */
+  readonly hintTokens: number;
   readonly audioTokens: number;
   readonly maxNewTokens: number;
   readonly timings: { readonly prefillMs: number; readonly prefillRuns: number; readonly decodeMs: number; readonly decodeRuns: number;
@@ -416,7 +438,7 @@ export interface Lfm3Decoder {
   /** Whether decode runs replay ORT graph captures (false: the adapter refused capture; same graph, uncaptured). */
   readonly graphCapture: boolean;
   audioTokenCount(samples: number): number;
-  promptIds(audioTokens: number): number[];
+  promptIds(audioTokens: number, hint?: readonly number[]): number[];
   maxNewTokens(durationSeconds: number): number;
   /** Greedy transcription of N x 2048 audio embeddings (row-major Float32Array). Calls are serialized. */
   generate(audioFeatures: Float32Array, durationSeconds: number, options?: Lfm3GenerateOptions): Promise<Lfm3Generation>;

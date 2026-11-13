@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LFM3_LLM_ENCODER_PATCH_INDEX_PATH, LFM3_LLM_ENCODER_PATCH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, Lfm3Detokenizer,
-  applyLfm3GraphPatch, lfm3AudioTokenCount, lfm3GreedyToken, lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds, lfm3SuppressMask,
-  parseLfm3GraphPatchIndex, parseLfm3TextAssets, parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
+  applyLfm3GraphPatch, lfm3AudioTokenCount, lfm3CtcHintText, lfm3GreedyToken, lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds,
+  lfm3SuppressMask, parseLfm3GraphPatchIndex, parseLfm3TextAssets, parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
+import { LFM3_MERGES_PATH } from '@nominy/babel-lfm3/draft';
 
 // lfm3-text.json as exported (babel_experiment/scripts/export_lfm3_text_assets.py); golden values produced from the
 // HF processor/tokenizer by scripts/lfm3-parity/lfm3_parity_reference.py fixtures.
@@ -128,6 +129,35 @@ test('text decoder declarations: an LLM-only encoder and whole-row limit are opt
   assert.throws(() => parse({ encoder: { ...encoder, patch: 'e2e/e2e-tag.fp16.onnx' } }));
   assert.throws(() => parse({ encoder: { graph: 'e2e/llm-encoder.fp16.onnx', sidecar: LFM3_LLM_ENCODER_SIDECAR_PATH } }));
   for (const wholeRowMaxSeconds of [20, 191, '60', Number.NaN]) assert.throws(() => parse({ encoder, wholeRowMaxSeconds }));
+});
+
+test('a CTC hint sits between the audio and the end of the user turn, as the HF chat template renders a text item', () => {
+  const { prefix, audioToken, suffix } = assets.prompt, hint = [7, 8, 9];
+  // Without a hint the prompt is the released one.
+  assert.deepEqual(lfm3PromptIds(assets, 3, []), lfm3PromptIds(assets, 3));
+  assert.deepEqual(lfm3PromptIds(assets, 3, hint), [...prefix, audioToken, audioToken, audioToken, ...hint, ...suffix]);
+  // Audio rows stay with their placeholders when the hint pushes the prompt over a prefill run.
+  const chunks = lfm3PrefillChunks(lfm3PromptIds(assets, 6, hint), audioToken, prefix.length + 4);
+  assert.deepEqual(chunks.map(chunk => chunk.audioEnd - chunk.audioStart), [4, 2]);
+  assert.throws(() => lfm3PromptIds(assets, 3, [audioToken]), RangeError);
+  assert.throws(() => lfm3PromptIds(assets, 3, [1.5]), RangeError);
+  // The text is the CTC text in NFKC with single spaces; no CTC text, no hint.
+  assert.equal(lfm3CtcHintText('Черновик: ', '  Да,\u00a0 ну  ｆｕｌｌ [смешок]\n'), 'Черновик: Да, ну full [смешок]');
+  assert.equal(lfm3CtcHintText('Черновик: ', ' \n'), '');
+});
+
+test('text decoder declarations: a CTC hint needs a label and the speculative merge table', () => {
+  const llm = { precision: 'q4f16-q8head', textAssets: 'lfm3/lfm3-text.json', vocab: 'lfm3/lfm3-vocab.bin', graph: 'lfm3/decoder_q8f16.onnx',
+    requiredBufferBytes: 1, externalData: [{ path: 'decoder_q8f16.onnx_data', file: 'lfm3/decoder_q8f16.onnx_data' }],
+    staticKv: { maxPositions: 8192, localWindow: 256 } };
+  const files = new Set([llm.textAssets, llm.vocab, llm.graph, llm.externalData[0]!.file, LFM3_MERGES_PATH]);
+  const speculative = { merges: LFM3_MERGES_PATH, maxDraftTokens: 2, maxRunTokens: 3 };
+  const parse = (extra: Record<string, unknown>) =>
+    parseLfm3TextDecoderDeclaration({ schema: 'babel-lfm3-text-decoder-v1', default: 'llm', llm: { ...llm, ...extra } }, files);
+  assert.equal(parse({ speculative }).ctcHint, undefined);
+  assert.deepEqual(parse({ speculative, ctcHint: { label: 'Черновик: ' } }).ctcHint, { label: 'Черновик: ' });
+  assert.throws(() => parse({ ctcHint: { label: 'Черновик: ' } }), /unsupported/);
+  for (const ctcHint of [{}, { label: '' }, { label: 7 }, { label: 'x'.repeat(65) }, 'Черновик: ']) assert.throws(() => parse({ speculative, ctcHint }));
 });
 
 test('text decoder declarations: the static KV geometry is required and bounded', () => {

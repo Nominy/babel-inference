@@ -8,7 +8,7 @@ import { LocalTimingUnavailableError } from './errors';
 import { SHARED_FRAME_SAMPLES, ROW_DECODE_MARGIN_FRAMES, rowFrameSpan, type LearnedRow, type RowDecodeWindow } from './e2e-shared';
 import { createE2ETagConfig, decodeE2ETagChunk, decodeE2ETagProbabilities, type E2ETagConfig, type E2ETagSidecar } from './e2e-tag';
 import type { E2ELanguageModel, E2ELmSearchParams } from './e2e-lm';
-import { e2eRenderTagged, e2eSpansFromProbs } from './e2e-text';
+import { e2eLlmNumeralText, e2eRenderTagged, e2eSpansFromProbs } from './e2e-text';
 import { polishLaneRows, polishRowText, unnecessaryYoText } from './policy/polish';
 import type { E2ETargetEncoder } from './e2e-encode';
 import { alignE2ELiteral, e2eLiteralRow, e2eLiteralUnitTargets, renderE2ELiteralUnits, type E2ELiteralRow,
@@ -335,13 +335,14 @@ export function isRunawayLlmText(llmText: string, ctcGreedy: string): boolean {
   return 5 * babelWordCount(llmText) > 6 * babelWordCount(ctcGreedy) + 20;
 }
 
-/** The text stored for one LLM row: the decoder's text under the "Unnecessary ё" linter rule, except that a runaway row
- * is replaced by the row's CTC text as the CTC text model renders a single row (timing words, row polish). Every
- * replacement is counted in `diagnostic` (the pipeline's text-decoder execution diagnostic). */
+/** The text stored for one LLM row: the decoder's text under the numeral consistency rule (e2eLlmNumeralText: the digits
+ * beside a СКАЗ tag follow its spoken words) and the "Unnecessary ё" linter rule, except that a runaway row is replaced
+ * by the row's CTC text as the CTC text model renders a single row (timing words, row polish). Every replacement is
+ * counted in `diagnostic` (the pipeline's text-decoder execution diagnostic). */
 export function llmRowText(decoded: string, own: LaneScores, row: LearnedRow, segmentIndex: number, window: RowDecodeWindow,
   model: E2EModel, resources: E2ETextResources, diagnostic: { ctcFallbackRows: number } | null): string {
   const [first, end] = rowFrameSpan(row, own.frames);
-  if (!isRunawayLlmText(decoded, ctcGreedyText(own.logProbs, model, first, end))) return unnecessaryYoText(decoded);
+  if (!isRunawayLlmText(decoded, ctcGreedyText(own.logProbs, model, first, end))) return unnecessaryYoText(e2eLlmNumeralText(decoded, resources));
   if (diagnostic) diagnostic.ctcFallbackRows++;
   return polishRowText(renderUnits(timingRowChunk(own, row, segmentIndex, window, model, resources).units, model));
 }

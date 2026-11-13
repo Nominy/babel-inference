@@ -76,6 +76,8 @@ export interface TextDecoderExecution {
   readonly graphCapture: boolean;
   /** Rows whose runaway LLM text (a repetition loop) was replaced by the row's CTC text. */
   readonly ctcFallbackRows: number;
+  /** Decoder runs whose prompt carried the row's CTC text (bundles declaring `ctcHint`; 0 otherwise). */
+  readonly ctcHintRuns: number;
   /** Generated tokens per second of decoding. */
   readonly decodeTokensPerSecond: number | null;
 }

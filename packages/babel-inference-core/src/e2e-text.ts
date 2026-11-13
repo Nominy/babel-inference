@@ -3,7 +3,7 @@
 // - e2e_skaz.render_units (SKAZ written forms via the production ru_numerals mirrors)
 // - unit_probabilities + hypothesis_record rounding, spans_from_probs (evaluate_e2e_tag.py)
 // - render (e2e_tag_text.py)
-import { e2eNumeralDigits, e2eOrdinalSuffix, type E2ETextResources } from './e2e-numerals';
+import { e2eHalfHourClock, e2eNumeralDigits, e2eOrdinalSuffix, type E2ETextResources } from './e2e-numerals';
 
 /** Python str.isspace() characters (str.split() / re `\s` for str patterns). */
 export const PY_SPACE = '\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
@@ -199,6 +199,27 @@ const END_PUNCT = /(?:-{1,2}|[.,!?;:…"»)])+$/u;
 /** e2e_skaz.strip_iskazh: ИСКАЖ annotations are not part of the acoustic targets. */
 export function e2eStripIskazh(unit: string): string {
   return unit.replace(ISKAZH, '');
+}
+
+const LLM_SKAZ = /([0-9]{1,3}(?: [0-9]{3})+\S*|\S+)(\s*)\{СКАЗ:\s*([^{}]*?)\s*\}(?=\s*(\S*))/gu;
+
+/** Numeral consistency of LLM row text: in `written {СКАЗ: spoken}` the spoken words decide the digits. The decoder
+ * usually writes the words right and the digits wrong (`1:30 {СКАЗ: полдевятого}`, `14-14 {СКАЗ: двенадцати
+ * четырнадцати}`, `1 {СКАЗ: первая}`); the written form is recomputed with the CTC path's rules (e2eWrittenForm) plus
+ * "пол<ordinal>" clock times and replaces digits that disagree. Kept as decoded: a written form without digits, words
+ * the rules cannot spell, and a clock time whose hours the words name (`7:00 {СКАЗ: семь}`). Whether a numeral is
+ * tagged at all stays the decoder's decision: no tag is added or removed.
+ * (babel_experiment_runs/lfm3-data-efficient/m11/numeral_rule.py `fix`.) */
+export function e2eLlmNumeralText(text: string, resources: E2ETextResources): string {
+  return text.replace(LLM_SKAZ, (whole: string, written: string, gap: string, spoken: string, next: string) => {
+    const mark = END_PUNCT.exec(written);
+    const core = mark ? written.slice(0, mark.index) : written;
+    if (!/[0-9]/.test(core)) return whole;
+    const rule = e2eHalfHourClock(spoken, resources) ?? e2eWrittenForm(spoken, next, resources);
+    if (rule === undefined || rule === core) return whole;
+    if (/[0-9]{1,2}:[0-9]{2}/.test(core) && core.replaceAll(':00', '') === rule) return whole;
+    return `${rule}${mark ? mark[0] : ''}${gap}{СКАЗ: ${spoken}}`;
+  });
 }
 
 /** e2e_skaz.to_target: a surface unit -> its acoustic training unit; the written form of a SKAZ group is dropped

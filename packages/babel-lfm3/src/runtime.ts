@@ -217,7 +217,7 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
   let tail: Promise<unknown> = Promise.resolve();
 
   async function generateNow(audioFeatures: Float32Array, durationSeconds: number,
-    { signal, onToken, onLogits, speculation }: Lfm3GenerateOptions): Promise<Lfm3Generation> {
+    { signal, onToken, onLogits, speculation, hint = [] }: Lfm3GenerateOptions): Promise<Lfm3Generation> {
     if (speculation && onLogits) throw new Error('LFM3 speculative decoding does not report per-step logits.');
     if (speculation && (!Number.isSafeInteger(speculation.maxDraftTokens) || speculation.maxDraftTokens < 1 ||
         !Number.isSafeInteger(speculation.maxRunTokens) || speculation.maxRunTokens < 2)) {
@@ -229,7 +229,9 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
     }
     const audioTokens = audioFeatures.length / LFM3_HIDDEN_SIZE;
     const maxNewTokens = lfm3MaxNewTokens(assets, durationSeconds);
-    const prompt = lfm3PromptIds(assets, audioTokens);
+    // A hint that would not fit the static cache with the row's token limit is left out: the row decodes from audio only.
+    const hintTokens = lfm3PromptIds(assets, audioTokens, hint).length + maxNewTokens > maxPositions ? 0 : hint.length;
+    const prompt = lfm3PromptIds(assets, audioTokens, hintTokens ? hint : []);
     if (prompt.length + maxNewTokens > maxPositions) {
       throw new RangeError(`LFM3 row needs ${prompt.length + maxNewTokens} positions; the static cache holds ${maxPositions}.`);
     }
@@ -314,14 +316,14 @@ export async function createLfm3Decoder(source: Lfm3DecoderSource, options: Lfm3
       acceptedTokens = counts.accepted;
     }
     return { ids, text: detokenizer.decode(ids).trim(), stoppedBy: stopId === null ? 'length' : 'stop', stopId,
-      promptTokens: prompt.length, audioTokens, maxNewTokens,
+      promptTokens: prompt.length, hintTokens, audioTokens, maxNewTokens,
       timings: { prefillMs, prefillRuns: chunks.length, decodeMs: performance.now() - decodeStart, decodeRuns, draftedTokens, acceptedTokens } };
   }
 
   return {
     assets, detokenizer, graphCapture,
     audioTokenCount: samples => lfm3AudioTokenCount(assets, samples),
-    promptIds: audioTokens => lfm3PromptIds(assets, audioTokens),
+    promptIds: (audioTokens, hint) => lfm3PromptIds(assets, audioTokens, hint),
     maxNewTokens: durationSeconds => lfm3MaxNewTokens(assets, durationSeconds),
     generate(audioFeatures, durationSeconds, options = {}) {
       const job = tail.then(() => generateNow(audioFeatures, durationSeconds, options));
