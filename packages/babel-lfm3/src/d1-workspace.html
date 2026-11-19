@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'"><title>Local D1 decisions</title><main>
+<h1>Local D1 decisions</h1><p>Keep this extension page open. Choose the verified model folder (the revision directory containing tokenizer.json and onnx/). Evidence and proposals stay on this device. Nothing is submitted automatically.</p>
+<p><strong>Experimental:</strong> D1 missed known corrections with the full guide. “No template proposed” does not mean the transcript is correct. Model probabilities are not measured reviewer accuracy.</p>
+<details><summary>Get the model files (one-time setup, about 2.1 GB)</summary><p>On a machine with the <a href="https://huggingface.co/docs/huggingface_hub/guides/cli" target="_blank" rel="noopener noreferrer">Hugging Face CLI</a>, run the command below, or copy an already verified folder. Select the <code>babel-d1</code> folder itself. The extension checks the files locally. The download is separate from reviewing a task.</p><pre id="model-command"></pre><p>Model: Liquid AI D1-Omni-2B. The <a href="https://huggingface.co/LiquidAI/d1-Omni-2B-ONNX/blob/1b702520237e41b5e9d8bbbb128c84e5becd0b19/LICENSE" target="_blank" rel="noopener noreferrer">LFM Open License v1.0</a> includes commercial-use conditions.</p></details>
+<label>Model directory <input id="bundle" type="file" webkitdirectory></label>
+<p id="status" role="status">No model selected.</p><p id="source"></p>
+<button id="stop" type="button" disabled>Cancel request</button>
+<ol id="results"></ol><button id="approve" type="button" hidden>Approve these local choices</button>
+<section id="replay" hidden><h2>Replay a local review snapshot</h2><label>Task JSON (reviewActionId, original, current, optional babelDiff) <input id="snapshot" type="file" accept="application/json"></label></section>
+</main><script type="module" src="d1-page.js"></script></html>

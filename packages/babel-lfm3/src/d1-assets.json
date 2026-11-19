@@ -1,0 +1,14 @@
+{
+  "model": "LiquidAI/d1-Omni-2B-ONNX",
+  "revision": "1b702520237e41b5e9d8bbbb128c84e5becd0b19",
+  "files": [
+    ["LICENSE",10574,"4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"],
+    ["tokenizer_config.json",625,"3cff70d801d7c2086ffa2979046051b2727f160acb2eaeb3a77512be41c6a29e"],
+    ["tokenizer.json",17908634,"41927bd314d17d7d7fadb44e10cd0919f7b71528d7741596d8cbd15c6945ec44"],
+    ["calibration.json",4819,"182270f679ee9b8ead5d2d3f37ea5f297839126baaced22e4cd57d48cfaf1772"],
+    ["onnx/decoder_q4f16.onnx",276444,"59bed92a6ec5df6462aa02ad8ac5be342afecfa8525539852a9a5deb48d7f221"],
+    ["onnx/decoder_q4f16.onnx_data",1567474688,"bf8a038340291e07e6864243016eae55e9c183523d446fca608b5d82acceed1f"],
+    ["onnx/audio_encoder.onnx",162507,"abde0cdde89473120a23a05c38ec3f2a2dc7bf27b48166d37919eabff7326a3e"],
+    ["onnx/audio_encoder.onnx_data",510351360,"90ca95f549eb840314d1a23b9f48f88ef02b11d614ed0662b75f9da5d1ac1da7"]
+  ]
+}
