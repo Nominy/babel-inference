@@ -53,9 +53,9 @@ function llmChunk(text: string, segment: { startSample: number; endSample: numbe
 }
 
 const TEXTS = [
-  'и от этого у тебя сразу другое настроение. В этой стране, я так понимаю, там только 1 {СКАЗ: одна} погода, и отсутствие <смех-в-речи>солнца.</смех-в-речи> Ам, а как ты вот--',
+  'а возле старого маяка стоит робот. На карте, я проверял, там ровно 1 {СКАЗ: одна} метка, и рисунок <смех-в-речи>кита.</смех-в-речи> Эм, пока--',
   '[смешок]',
-  'Да, <иностранная-речь="EN">drago fruit</иностранная-речь> как, энרגетикам "Зачем?"',
+  'О, <иностранная-речь="EN">moon rock</иностранная-речь> вот, луרגно "Где?"',
 ];
 
 async function llmTiming(texts: readonly string[] = TEXTS) {
@@ -77,9 +77,9 @@ test('LLM rows force-align every literal unit, flag substitute targets, and keep
   assert.deepEqual(chunks.map(chunk => chunk.alignment), ['ctc', 'ctc', 'ctc']);
   // Hebrew letters lie outside the CTC alphabet: that unit aligns on its representable characters, flagged approximate.
   assert.deepEqual(chunks.map(chunk => chunk.approximateUnits), [[], [], [4]]);
-  assert.equal(chunks[2]!.units[4]!.text, 'энרגетикам');
-  assert.deepEqual(chunks[2]!.units.map(unit => unit.text), ['Да,', 'drago', 'fruit', 'как,', 'энרגетикам', '"Зачем?"']);
-  assert.deepEqual(chunks[0]!.units.slice(16, 19).map(unit => unit.text), ['1 {СКАЗ: одна}', 'погода,', 'и']);
+  assert.equal(chunks[2]!.units[4]!.text, 'луרגно');
+  assert.deepEqual(chunks[2]!.units.map(unit => unit.text), ['О,', 'moon', 'rock', 'вот,', 'луרגно', '"Где?"']);
+  assert.deepEqual(chunks[0]!.units.slice(12, 15).map(unit => unit.text), ['1 {СКАЗ: одна}', 'метка,', 'и']);
   assert.equal(track.tokens.length, chunks.reduce((count, chunk) => count + chunk.units.length, 0));
   assert.ok(track.tokens.every((token, index) => token.id === `task:A:${index}` && token.endSeconds > token.startSeconds));
   for (let index = 1; index < track.tokens.length; index++) {
@@ -106,14 +106,14 @@ test('LLM rows render verbatim (no CTC polish) and survive hydration in another 
 test('LLM interval drafts cut angle spans with balanced tags and never polish', async () => {
   const { timing, lanes } = await llmTiming();
   const lane = lanes.get('A')!, tokens = timing.tracks[0]!.tokens;
-  const solnca = tokens.findIndex(token => token.text === 'солнца.'), drago = tokens.findIndex(token => token.text === 'drago');
+  const whale = tokens.findIndex(token => token.text === 'кита.'), moon = tokens.findIndex(token => token.text === 'moon');
   const mid = (index: number) => (tokens[index]!.startSeconds + tokens[index]!.endSeconds) / 2;
-  assert.equal(renderLaneInterval(lane, mid(solnca - 1), mid(solnca + 1), model).text, 'отсутствие <смех-в-речи>солнца.</смех-в-речи>');
-  assert.equal(renderLaneInterval(lane, mid(drago), mid(drago + 1), model).text, '<иностранная-речь="EN">drago</иностранная-речь>');
+  assert.equal(renderLaneInterval(lane, mid(whale - 1), mid(whale + 1), model).text, 'рисунок <смех-в-речи>кита.</смех-в-речи>');
+  assert.equal(renderLaneInterval(lane, mid(moon), mid(moon + 1), model).text, '<иностранная-речь="EN">moon</иностранная-речь>');
   // An interval spanning learned rows renders each row separately, joined by one space.
-  const vot = tokens.findIndex(token => token.text === 'вот--');
-  assert.equal(renderLaneInterval(lane, mid(vot) - 0.001, mid(drago) + 0.001, model).text,
-    'вот-- [смешок] Да, <иностранная-речь="EN">drago</иностранная-речь>');
+  const last = tokens.findIndex(token => token.text === 'пока--');
+  assert.equal(renderLaneInterval(lane, mid(last) - 0.001, mid(moon) + 0.001, model).text,
+    'пока-- [смешок] О, <иностранная-речь="EN">moon</иностранная-речь>');
   const rendered = renderTimingRows(timing, lanes, model, [row(0.5, 9.5)]).rows[0]!.text;
   assert.equal(rendered, TEXTS[0]);
 });
@@ -122,8 +122,8 @@ test('tampered LLM records are rejected instead of rendered', async () => {
   const { timing } = await llmTiming();
   const chunk = (value: L0TimingResponse) => value.tracks[0]!.e2e!.segments[0]!.chunks[0] as L0LlmChunk;
   const tampered: Array<[string, (value: L0TimingResponse) => void]> = [
-    ['row text', value => { chunk(value).text = chunk(value).text.replace('солнца', 'солнце'); }],
-    ['unit text', value => { chunk(value).units[0]!.text = 'И'; }],
+    ['row text', value => { chunk(value).text = chunk(value).text.replace('кита', 'ката'); }],
+    ['unit text', value => { chunk(value).units[0]!.text = 'А'; }],
     ['unit count', value => { chunk(value).units.pop(); }],
     ['alignment kind', value => { Reflect.set(chunk(value), 'alignment', 'guess'); }],
     ['approximate index', value => { chunk(value).approximateUnits = [999]; }],
@@ -221,14 +221,14 @@ test('Babel word counts drop tags and edge punctuation; a runaway row has more w
 });
 
 test('contract C-TEXT-2: an LLM row keeps the decoder text under the ё rule; a runaway row is stored as the row CTC text and counted', async () => {
-  const heard = 'и там не- неохота искать в пдфе [смешок] 3 {СКАЗ: три} раза.';
+  const heard = 'и тут не- нет места в коробке [смешок] 3 {СКАЗ: три} кубика.';
   const frames = 400, row = { startSample: 0, endSample: frames * STRIDE }, window = rowDecodeWindow(row, frames)!;
   const ids = e2eLiteralUnitTargets(targets, e2eLiteralRow(heard, document), resources).ids.flat();
   const own: LaneScores = { frames, logProbs: Uint16Array.from(scoresFor(ids, 4, frames), float32ToFloat16), angleLogits: null };
   const diagnostic = { ctcFallbackRows: 0 }, pieces: L0LlmChunk['pieces'] = [{ ...row, generatedTokens: 240, stoppedBy: 'length' }];
   // As long as the CTC text: only the ё rule applies (no stutter, comma or tag-spacing polish) and nothing is counted.
-  assert.equal(llmRowText('Ещё раз, там всё-таки не-- неохота её искать,ёлки [смешок]', own, row, 0, window, model, resources, diagnostic),
-    'Ещё раз, там всё-таки не-- неохота ее искать,елки [смешок]');
+  assert.equal(llmRowText('Ещё раз, там всё-таки не-- нет её следа,ёлки [смешок]', own, row, 0, window, model, resources, diagnostic),
+    'Ещё раз, там всё-таки не-- нет ее следа,елки [смешок]');
   assert.equal(diagnostic.ctcFallbackRows, 0);
   const loop = `и там ${'п- '.repeat(40)}п-`, replaced = llmRowText(loop, own, row, 0, window, model, resources, diagnostic);
   assert.equal(replaced, heard);

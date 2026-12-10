@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { LFM3_LLM_ENCODER_PATCH_INDEX_PATH, LFM3_LLM_ENCODER_PATCH_PATH, LFM3_LLM_ENCODER_SIDECAR_PATH, Lfm3Detokenizer,
   applyLfm3GraphPatch, lfm3AudioTokenCount, lfm3CtcHintText, lfm3GreedyToken, lfm3MaxNewTokens, lfm3PrefillChunks, lfm3PromptIds,
   lfm3SuppressMask, parseLfm3GraphPatchIndex, parseLfm3TextAssets, parseLfm3TextDecoderDeclaration } from '@nominy/babel-lfm3/helpers';
@@ -10,12 +10,15 @@ import { LFM3_MERGES_PATH } from '@nominy/babel-lfm3/draft';
 // HF processor/tokenizer by scripts/lfm3-parity/lfm3_parity_reference.py fixtures.
 const rawAssets = JSON.parse(readFileSync(new URL('./fixtures/lfm3-text.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const assets = parseLfm3TextAssets(rawAssets);
-const golden = JSON.parse(readFileSync(new URL('./fixtures/lfm3-text-golden.json', import.meta.url), 'utf8')) as {
+interface Golden {
   audioTokenCounts: { samples: number; tokens: number }[];
   prompts: { samples: number; ids: number[] }[];
   maxNewTokens: { durationSeconds: number; maxNewTokens: number }[];
   detokenizer: { pieces: Record<string, string>; cases: { name: string; ids: number[]; text: string }[] };
-};
+}
+const goldenPath = new URL('./fixtures/lfm3-text-golden.json', import.meta.url);
+const golden = existsSync(goldenPath) ? JSON.parse(readFileSync(goldenPath, 'utf8')) as Golden : undefined;
+const skipGolden = { skip: !golden && 'Missing local-only fixture: lfm3-text-golden.json' };
 
 /** A vocab.bin with the real byte strings of the golden ids and empty pieces elsewhere (same layout as lfm3-vocab.bin). */
 function sparseVocab(count: number, pieces: Record<string, string>): Uint8Array {
@@ -33,9 +36,9 @@ function sparseVocab(count: number, pieces: Record<string, string>): Uint8Array 
   return out;
 }
 
-test('audio token count follows the HF processor', () => {
-  assert.ok(golden.audioTokenCounts.length >= 10);
-  for (const { samples, tokens } of golden.audioTokenCounts) assert.equal(lfm3AudioTokenCount(assets, samples), tokens, `${samples} samples`);
+test('audio token count follows the HF processor', skipGolden, () => {
+  assert.ok(golden!.audioTokenCounts.length >= 10);
+  for (const { samples, tokens } of golden!.audioTokenCounts) assert.equal(lfm3AudioTokenCount(assets, samples), tokens, `${samples} samples`);
   // Spot values of the formula: 20 s -> 250; anything up to nFft + hop -> 1.
   assert.equal(lfm3AudioTokenCount(assets, 320000), 250);
   assert.equal(lfm3AudioTokenCount(assets, 1), 1);
@@ -45,25 +48,26 @@ test('audio token count follows the HF processor', () => {
   assert.throws(() => lfm3AudioTokenCount(assets, 1.5), RangeError);
 });
 
-test('prompt ids match the HF chat template', () => {
-  for (const { samples, ids } of golden.prompts) assert.deepEqual(lfm3PromptIds(assets, lfm3AudioTokenCount(assets, samples)), ids);
+test('prompt ids match the HF chat template', skipGolden, () => {
+  for (const { samples, ids } of golden!.prompts) assert.deepEqual(lfm3PromptIds(assets, lfm3AudioTokenCount(assets, samples)), ids);
   const ids = lfm3PromptIds(assets, 3);
   assert.equal(ids.filter(id => id === assets.prompt.audioToken).length, 3);
   assert.equal(ids.length, assets.prompt.prefix.length + 3 + assets.prompt.suffix.length);
   assert.throws(() => lfm3PromptIds(assets, 0), RangeError);
 });
 
-test('max new tokens is int(16 + 12 s) like the PyTorch reference', () => {
-  for (const { durationSeconds, maxNewTokens } of golden.maxNewTokens) assert.equal(lfm3MaxNewTokens(assets, durationSeconds), maxNewTokens);
+test('max new tokens is int(16 + 12 s) like the PyTorch reference', skipGolden, () => {
+  for (const { durationSeconds, maxNewTokens } of golden!.maxNewTokens) assert.equal(lfm3MaxNewTokens(assets, durationSeconds), maxNewTokens);
   assert.throws(() => lfm3MaxNewTokens(assets, Number.NaN), RangeError);
 });
 
-test('detokenizer reproduces HF skip-special decoding', () => {
-  const detokenizer = new Lfm3Detokenizer(sparseVocab(assets.vocab.count, golden.detokenizer.pieces));
+test('detokenizer reproduces HF skip-special decoding', skipGolden, () => {
+  const goldenDetokenizer = golden!.detokenizer;
+  const detokenizer = new Lfm3Detokenizer(sparseVocab(assets.vocab.count, goldenDetokenizer.pieces));
   assert.equal(detokenizer.count, assets.vocab.count);
-  const names = golden.detokenizer.cases.map(item => item.name);
+  const names = goldenDetokenizer.cases.map(item => item.name);
   for (const required of ['russian', 'markup', 'emoji-newline', 'special-skipped', 'truncated-utf8']) assert.ok(names.includes(required), required);
-  for (const { name, ids, text } of golden.detokenizer.cases) assert.equal(detokenizer.decode(ids), text, name);
+  for (const { name, ids, text } of goldenDetokenizer.cases) assert.equal(detokenizer.decode(ids), text, name);
   for (const id of assets.stopIds) assert.equal(detokenizer.tokenBytes(id).length, 0);
   assert.equal(detokenizer.decode([assets.vocab.count, 127999]), '');
 });

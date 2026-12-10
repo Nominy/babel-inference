@@ -228,13 +228,10 @@ DSP worker. Loading, reference comparisons and result persistence are untimed.
 These are representative kernel-development workloads, not a full recording
 corpus or Gold UI end-to-end latency.
 
-Private fixtures must already exist: LFM3 uses
-`D:/babel_experiment_runs/lfm3-onnx/{main,text-assets}` and
-`D:/babel_experiment_runs/lfm3-browser-runtime/dev300/data`; ZipEnhancer uses its
-package model assets, `D:/babel_experiment_runs/babel-editor-model-comparison/speaker-1.wav`,
-and the parent `.runs/inference-extraction/zip-before/run-0-speaker-1.wav`.
-Exact file identities are pinned or bound in the adapter/fixture modules.
-Missing assets fail; candidates never generate their own accepted references.
+Set `BABEL_LFM3_MAIN`, `BABEL_LFM3_ASSETS`, and `BABEL_LFM3_DATA` to the local
+model, text assets, and feature/reference directories. Set `BABEL_ZIP_SOURCE`
+and `BABEL_ZIP_REFERENCE` to the frozen input and output WAVs. The benchmark
+skips when the local inputs are missing; it never rebaselines from a candidate.
 Browser inference requests are restricted to the local asset server.
 
 Use `node shared/babel-inference/bench/autoresearch.mjs --out RUN --stop` from
@@ -250,6 +247,12 @@ Changed source or incompatible inputs require a new run directory. The
 GPU contention is recorded, never resolved by killing unrelated workloads.
 Do not treat contention-affected validation timings as evidence of speedup.
 All model execution is local; cumulative paid inference cost is zero.
+
+## Local-only data
+
+- `packages/babel-inference-core/test/fixtures/e2e/{cases.json,polish-v2.json,polish-v2.f16}` and `packages/babel-inference-core/test/fixtures/e2e-encode/golden.json.gz`: client transcript goldens for CTC/tag/LM parity. Dependent tests skip when absent.
+- `packages/babel-lfm3/test/fixtures/lfm3-text-golden.json`: tokenizer and processor parity with validation excerpts. Dependent tests skip when absent.
+- `bench/autoresearch-lfm3-fixtures.mjs`: frozen real-clip inputs and text expectations. The autoresearch benchmark skips without it.
 
 ## Real-model integration benchmark
 

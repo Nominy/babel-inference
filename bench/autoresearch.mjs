@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, appendF
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { missingLfm3Inputs, missingZipInputs } from './autoresearch-inputs.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(self), '../../..');
@@ -13,6 +14,13 @@ const { values: args } = parseArgs({ options: {
 } });
 if (args['stop-after'] && !['lfm3', 'zipenhancer'].includes(args['stop-after'])) throw new Error('Invalid --stop-after model');
 if ((args.resume || args.stop || args.worker) && !args.out) throw new Error('--out required for resume/stop/worker');
+if (!args.stop) {
+  const missing = [...missingLfm3Inputs(), ...missingZipInputs()];
+  if (missing.length) {
+    console.error(`Skipping inference benchmark: missing local inputs: ${missing.join(', ')}`);
+    process.exit(0);
+  }
+}
 const out = path.resolve(args.out ?? path.join(root, '.runs', `autoresearch-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${randomUUID().slice(0, 6)}`));
 mkdirSync(out, { recursive: true });
 const file = name => path.join(out, name);

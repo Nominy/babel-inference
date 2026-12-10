@@ -13,18 +13,23 @@ import { openRun, stoppedError, writeJsonAtomic } from '../packages/babel-lfm3/b
 import { ortLfm3RuntimeAssets } from '../packages/babel-lfm3/src/assets.mjs';
 import { ortRuntimeAssets } from '../packages/babel-ort-webgpu/build/assets.mjs';
 import { createOrtJsepBuildOptions } from '../packages/babel-ort-webgpu/build/ort-jsep-options.mjs';
-import { clips, embeddingLimits, referenceOrigin } from './autoresearch-lfm3-fixtures.mjs';
+import { lfm3Fixture, lfm3Inputs, missingLfm3Inputs } from './autoresearch-inputs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(new URL('../packages/babel-lfm3/package.json', import.meta.url));
 const { build } = require('esbuild');
 const { chromium } = require('playwright');
 const { values: args } = parseArgs({ options: {
-  out: { type: 'string' }, main: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/main' },
-  assets: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/text-assets' },
-  data: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-browser-runtime/dev300/data' }
+  out: { type: 'string' }, main: { type: 'string' }, assets: { type: 'string' }, data: { type: 'string' },
 } });
 if (!args.out) throw new Error('--out DIR is required');
+const inputs = lfm3Inputs(args);
+const missing = missingLfm3Inputs(inputs);
+if (missing.length) {
+  console.error(`Skipping LFM3 benchmark: missing local inputs: ${missing.join(', ')}`);
+  process.exit(0);
+}
+const { clips, embeddingLimits, referenceOrigin } = await import(lfm3Fixture.href);
 if (!process.env.PSMUX_SESSION_NAME) throw new Error('Launch under the parent detached psmux controller (PSMUX_SESSION_NAME required)');
 const out = path.resolve(args.out);
 const run = await openRun({ runDir: out });
@@ -88,18 +93,18 @@ try {
     bundle: true, format: 'esm', platform: 'browser', target: 'chrome120', conditions: ['onnxruntime-web-use-extern-wasm'],
     logLevel: 'warning', sourcemap: false }));
   checkStop();
-  const onnxDir = path.join(args.main, 'llm/exports/lfm3-eft-ONNX/onnx');
+  const onnxDir = path.join(inputs.main, 'llm/exports/lfm3-eft-ONNX/onnx');
   const external = (await readdir(onnxDir)).filter(name => name.startsWith('decoder_q8f16.onnx_data')).sort();
   if (!external.length) throw new Error(`No q8f16 external data in ${onnxDir}`);
   const files = new Map([
-    ['/page.js', bundleFile], ['/model/connector', path.join(args.main, 'encoder/gigaam-connector.fp16.onnx')],
-    ['/model/decoder', path.join(onnxDir, 'decoder_q8f16.onnx')], ['/model/text', path.join(args.assets, 'lfm3-text.json')],
-    ['/model/vocab', path.join(args.assets, 'lfm3-vocab.bin')],
+    ['/page.js', bundleFile], ['/model/connector', path.join(inputs.main, 'encoder/gigaam-connector.fp16.onnx')],
+    ['/model/decoder', path.join(onnxDir, 'decoder_q8f16.onnx')], ['/model/text', path.join(inputs.assets, 'lfm3-text.json')],
+    ['/model/vocab', path.join(inputs.assets, 'lfm3-vocab.bin')],
     ...external.map((name, i) => [`/model/data-${i}`, path.join(onnxDir, name)]),
     ...ortLfm3RuntimeAssets.map(asset => [`/ort/${asset.name}`, asset.sourcePath]),
     ...ortRuntimeAssets.map(asset => [`/ort-jsep/${asset.name}`, asset.sourcePath]),
-    ...clips.flatMap(clip => [[`/fixture/${clip.name}/features`, path.join(args.data, `features/${clip.name}.f16`)],
-      [`/fixture/${clip.name}/embeddings`, path.join(args.data, `embeddings/${clip.name}.f32`)]])
+    ...clips.flatMap(clip => [[`/fixture/${clip.name}/features`, path.join(inputs.data, `features/${clip.name}.f16`)],
+      [`/fixture/${clip.name}/embeddings`, path.join(inputs.data, `embeddings/${clip.name}.f32`)]])
   ]);
   const identities = {};
   await run.stage('fingerprint-inputs', async () => {

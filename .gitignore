@@ -4,3 +4,11 @@ packages/*/.npm-cache/
 bench/runs/
 __pycache__/
 *.pyc
+
+# Local-only client transcript and clip parity data
+/bench/autoresearch-lfm3-fixtures.mjs
+/packages/babel-inference-core/test/fixtures/e2e/cases.json
+/packages/babel-inference-core/test/fixtures/e2e/polish-v2.json
+/packages/babel-inference-core/test/fixtures/e2e/polish-v2.f16
+/packages/babel-inference-core/test/fixtures/e2e-encode/golden.json.gz
+/packages/babel-lfm3/test/fixtures/lfm3-text-golden.json

@@ -4,12 +4,12 @@
 // merged decoder, in headed Chromium, one clip at a time; scored like lfm3_onnx_parity.py against PyTorch batch-1 and
 // the CUDA ONNX run of the same precision.
 //
-// node bench/lfm3-parity/run-lfm3-dev300.mjs --run-dir D:/babel_experiment_runs/lfm3-browser-runtime/dev300
+// node bench/lfm3-parity/run-lfm3-dev300.mjs --run-dir DIR --main DIR --assets-dir DIR [--python EXE]
 //   [--variants q8f16:browser,fp16:browser] precision:embeddings; embeddings = browser (WebGPU connector) | python (CUDA
 //       connector rows, isolates the decoder). precision `<base>_acc<N>` = the base MatMulNBits graph with accuracy_level N
 //       (graph copy in <run-dir>/graphs, original external data).
 //   [--logits-clips 000,034,...] raw step-0 logits of these clips from the browser and from native ORT (CUDA, CPU)
-//   [--limit N] [--smoke (5 clips; run dir must contain "smoke")] [--main D:/babel_experiment_runs/lfm3-onnx/main]
+//   [--limit N] [--smoke (5 clips; run dir must contain "smoke")]; set BABEL_EXPERIMENT to the corpus checkout.
 //
 // Run dir: console.log, events.jsonl, status.json (stage, clip i/N, tokens n/max, units done/total + ETA, GPU-process
 // memory), exit.json; data/ (prep: manifest.jsonl, features/*.f16, embeddings/*.f32); <variant>/hypotheses.jsonl
@@ -27,14 +27,26 @@ import { bundlePage, openRun, readJson, runPage, runPython, stoppedError, writeJ
 const { values: args } = parseArgs({ options: {
   'run-dir': { type: 'string' }, smoke: { type: 'boolean', default: false }, limit: { type: 'string' },
   variants: { type: 'string', default: 'q8f16:browser' }, 'logits-clips': { type: 'string', default: '' },
-  main: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/main' },
-  'assets-dir': { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/text-assets' },
-  python: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/.venv-onnx/Scripts/python.exe' }
+  main: { type: 'string' }, 'assets-dir': { type: 'string' },
+  python: { type: 'string', default: 'python' }
 } });
 if (!args['run-dir']) throw new Error('--run-dir is required');
+const main = args.main ?? process.env.BABEL_LFM3_MAIN;
+const assets = args['assets-dir'] ?? process.env.BABEL_LFM3_ASSETS;
+const experiment = process.env.BABEL_EXPERIMENT;
+const missing = [
+  [main && path.resolve(main, 'reference/hypotheses.jsonl'), '--main (LFM3 model and references)'],
+  [assets && path.resolve(assets, 'lfm3-text.json'), '--assets-dir (LFM3 text assets)'],
+  [experiment && path.resolve(experiment, 'scripts/lfm3_onnx_parity.py'), 'BABEL_EXPERIMENT (corpus tools)'],
+].filter(([file]) => !file || !existsSync(file)).map(([, label]) => label);
+if (missing.length) {
+  console.error(`Skipping LFM3 dev300 benchmark: missing local inputs: ${missing.join(', ')}`);
+  process.exit(0);
+}
+const mainDir = path.resolve(main), assetsDir = path.resolve(assets);
 const runDir = path.resolve(args['run-dir']);
 const limit = args.smoke ? '5' : args.limit;
-const onnxDir = path.join(args.main, 'llm/exports/lfm3-eft-ONNX/onnx');
+const onnxDir = path.join(mainDir, 'llm/exports/lfm3-eft-ONNX/onnx');
 const graphDir = path.join(runDir, 'graphs');
 const variants = args.variants.split(',').map(spec => {
   const [precision, embeddings = 'browser'] = spec.split(':');
@@ -46,10 +58,10 @@ const variants = args.variants.split(',').map(spec => {
 });
 const logitsClips = args['logits-clips'] ? args['logits-clips'].split(',') : [];
 const dataDir = path.join(runDir, 'data');
-const assetsPath = path.join(args['assets-dir'], 'lfm3-text.json');
+const assetsPath = path.join(assetsDir, 'lfm3-text.json');
 const run = await openRun({ runDir, smoke: args.smoke });
 const { log, record, stage, status } = run;
-const python = argv => runPython(run, 'lfm3_dev300.py', argv, { python: args.python });
+const python = argv => runPython(run, 'lfm3_dev300.py', argv, { python: args.python, env: { BABEL_EXPERIMENT: path.resolve(experiment) } });
 const readJsonl = async file => existsSync(file)
   ? (await readFile(file, 'utf8')).split('\n').flatMap(line => { try { return line ? [JSON.parse(line)] : []; } catch { return []; } }) : [];
 const stamp = async file => { const info = await stat(file); return [path.basename(file), info.size, info.mtimeMs]; };
@@ -57,7 +69,7 @@ const readLogits = async file => new Float32Array(new Uint8Array(await readFile(
 
 try {
   const clips = await stage('prep', async () => {
-    const code = await python(['prep', '--out-dir', dataDir, '--main', args.main, '--assets', assetsPath,
+    const code = await python(['prep', '--out-dir', dataDir, '--main', mainDir, '--assets', assetsPath,
       '--stop-file', run.stopFile, ...(limit ? ['--limit', limit] : [])]);
     if (code === 3) throw stoppedError('prep stopped');
     if (code !== 0) throw new Error(`prep exited ${code}`);
@@ -97,7 +109,7 @@ try {
       if (dataFiles.length === 0) throw new Error(`no external data for decoder_${variant.base}.onnx`);
       const identity = { bundleSha256: bundle.sha256, embeddings: variant.embeddings,
         decoder: await Promise.all([variant.graph, ...dataFiles.map(name => path.join(onnxDir, name))].map(stamp)),
-        connector: await stamp(path.join(args.main, 'encoder/gigaam-connector.fp16.onnx')) };
+        connector: await stamp(path.join(mainDir, 'encoder/gigaam-connector.fp16.onnx')) };
       const identitySha256 = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
       await writeJsonAtomic(path.join(dir, `identity-${identitySha256.slice(0, 12)}.json`), identity);
       const hypotheses = path.join(dir, 'hypotheses.jsonl');
@@ -115,7 +127,7 @@ try {
       const started = Date.now();
       let fresh = 0;
       await runPage(run, { bundle, config, watchdogMs: 900_000,
-        routes: { '/llm/': onnxDir, '/graphs/': graphDir, '/encoder/': path.join(args.main, 'encoder'), '/assets/': args['assets-dir'], '/data/': dataDir },
+        routes: { '/llm/': onnxDir, '/graphs/': graphDir, '/encoder/': path.join(mainDir, 'encoder'), '/assets/': assetsDir, '/data/': dataDir },
         posts: {
           '/logits': (url, body) => {
             const name = url.searchParams.get('clip') ?? '';
@@ -139,7 +151,7 @@ try {
         } });
     });
     await stage(`score-${variant.name}`, async () => {
-      const code = await python(['score', '--variant-dir', dir, '--main', args.main, '--precision', variant.base, ...(limit ? ['--limit', limit] : [])]);
+      const code = await python(['score', '--variant-dir', dir, '--main', mainDir, '--precision', variant.base, ...(limit ? ['--limit', limit] : [])]);
       if (code !== 0) throw new Error(`score exited ${code}`);
     });
   }
@@ -191,7 +203,7 @@ try {
         `${s.timing.decodeTokensPerSecond.toFixed(1)} | ${s.timing.totalMsPerClip.mean.toFixed(0)}/${s.timing.totalMsPerClip.p90.toFixed(0)} | ${s.timing.realTimeFactor.toFixed(3)} | ` +
         `${row.gpuProcessPeakMiB ?? '-'} | ${logitCell(row, 'browserVsCuda')} | ${logitCell(row, 'cpuVsCuda')} |`; })];
     await writeJsonAtomic(path.join(runDir, 'report.json'), { schema: 'babel-lfm3-browser-dev300-v1', createdAt: new Date().toISOString(),
-      main: args.main, logitsClips, variants: rows });
+      main: mainDir, logitsClips, variants: rows });
     await writeFile(path.join(runDir, 'report.md'), `${md.join('\n')}\n`);
     await log(`report ${path.join(runDir, 'report.md')}\n${md.join('\n')}`);
   });

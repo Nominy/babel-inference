@@ -5,10 +5,8 @@
 // Native references: CUDA EP full-prompt prefill (primary), CPU EP, and CUDA EP with the browser's 1024-token chunks,
 // so browser-vs-native disagreement can be read against native-vs-native disagreement on the same inputs.
 //
-// node bench/lfm3-parity/run-lfm3-parity.mjs --run-dir D:/babel_experiment_runs/lfm3-browser-runtime/parity [--smoke]
-//   [--stock-dir D:/babel_experiment_runs/lfm3-onnx/stock] [--assets-dir D:/babel_experiment_runs/lfm3-onnx/text-assets]
-//   [--python D:/babel_experiment_runs/lfm3-onnx/.venv-onnx/Scripts/python.exe]
-//   [--lfm3-python C:/Users/User/Desktop/dev/babel_experiment/.venv-lfm3/Scripts/python.exe --lfm3-cwd <babel_experiment>]
+// node bench/lfm3-parity/run-lfm3-parity.mjs --run-dir DIR --stock-dir DIR --assets-dir DIR [--smoke]
+//   [--python EXE] [--lfm3-python EXE] [--lfm3-cwd DIR (or set BABEL_EXPERIMENT)]
 //
 // Run dir: console.log (timestamped), events.jsonl (append-only), status.json (atomic; stage, clip i/N, tokens n/max,
 // rates, ETA, heartbeat), features/, reference*/ref-<clip>.json, browser/browser-<clip>.json, report.json, report.md.
@@ -24,11 +22,11 @@ import { bundlePage, openRun, readJson, runPage, runPython, sha256File, stoppedE
 
 const { values: args } = parseArgs({ options: {
   'run-dir': { type: 'string' }, smoke: { type: 'boolean', default: false },
-  'stock-dir': { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/stock' },
-  'assets-dir': { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/text-assets' },
-  python: { type: 'string', default: 'D:/babel_experiment_runs/lfm3-onnx/.venv-onnx/Scripts/python.exe' },
-  'lfm3-python': { type: 'string', default: 'C:/Users/User/Desktop/dev/babel_experiment/.venv-lfm3/Scripts/python.exe' },
-  'lfm3-cwd': { type: 'string', default: 'C:/Users/User/Desktop/dev/babel_experiment' },
+  'stock-dir': { type: 'string' },
+  'assets-dir': { type: 'string' },
+  python: { type: 'string', default: 'python' },
+  'lfm3-python': { type: 'string' },
+  'lfm3-cwd': { type: 'string' },
   'gpu-mem-gib': { type: 'string', default: '6' }
 } });
 if (!args['run-dir']) throw new Error('--run-dir is required');
@@ -37,10 +35,24 @@ const references = [  // [stage/dir, provider, prefill chunk (0 = whole prompt)]
   ['reference', 'cuda', 0], ['reference-cpu', 'cpu', 0], ['reference-chunked', 'cuda', 1024]];
 const dirs = { features: path.join(runDir, 'features'), browser: path.join(runDir, 'browser'), page: path.join(runDir, 'page'),
   ...Object.fromEntries(references.map(([name]) => [name, path.join(runDir, name)])) };
+const stock = args['stock-dir'];
+const assets = args['assets-dir'] ?? process.env.BABEL_LFM3_ASSETS;
+const experiment = args['lfm3-cwd'] ?? process.env.BABEL_EXPERIMENT;
+const missing = [
+  [stock && path.resolve(stock, 'onnx/decoder_q4f16.onnx'), '--stock-dir (stock decoder)'],
+  [assets && path.resolve(assets, 'lfm3-text.json'), '--assets-dir (LFM3 text assets)'],
+  ...(existsSync(path.join(dirs.features, 'manifest-real.json')) ? [] :
+    [[experiment && path.resolve(experiment, 'data/lfm3-x3-v1/validation.jsonl'), '--lfm3-cwd or BABEL_EXPERIMENT (validation corpus)']]),
+].filter(([file]) => !file || !existsSync(file)).map(([, label]) => label);
+if (missing.length) {
+  console.error(`Skipping LFM3 decoder parity benchmark: missing local inputs: ${missing.join(', ')}`);
+  process.exit(0);
+}
+const stockDir = path.resolve(stock), assetsDir = path.resolve(assets);
+const modelPath = path.join(stockDir, 'onnx/decoder_q4f16.onnx');
+const assetsPath = path.join(assetsDir, 'lfm3-text.json');
 const run = await openRun({ runDir, smoke: args.smoke });
 for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true });
-const modelPath = path.join(args['stock-dir'], 'onnx/decoder_q4f16.onnx');
-const assetsPath = path.join(args['assets-dir'], 'lfm3-text.json');
 const { log, record, stage } = run;
 const python = (argv, options = {}) => runPython(run, 'lfm3_parity_reference.py', argv, { python: args.python, ...options });
 
@@ -54,7 +66,7 @@ try {
     if (!existsSync(path.join(dirs.features, 'manifest-real.json'))) {
       // CPU only (fp32 audio encoder + projector of the stock HF model): no GPU contention.
       const code = await python(['real-features', '--assets', assetsPath, '--out-dir', dirs.features, ...smoke],
-        { python: args['lfm3-python'], cwd: args['lfm3-cwd'], env: { CUDA_VISIBLE_DEVICES: '' } });
+        { python: args['lfm3-python'] ?? args.python, cwd: path.resolve(experiment), env: { CUDA_VISIBLE_DEVICES: '' } });
       if (code !== 0) throw new Error(`real-features exited ${code}`);
     }
     const [synthetic, real] = await Promise.all(['manifest-synthetic.json', 'manifest-real.json'].map(name => readJson(path.join(dirs.features, name))));
@@ -109,7 +121,7 @@ try {
       return name;
     };
     await runPage(run, { bundle, config,
-      routes: { '/model/': args['stock-dir'], '/assets/': args['assets-dir'], '/features/': dirs.features },
+      routes: { '/model/': stockDir, '/assets/': assetsDir, '/features/': dirs.features },
       posts: {
         '/logits': (url, body) => writeFile(path.join(dirs.browser, `logits0-${clipName(url)}.f32`), body),
         '/result': async (_url, body) => {

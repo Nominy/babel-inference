@@ -9,10 +9,15 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { createOrtJsepBuildOptions } from '../packages/babel-ort-webgpu/build/ort-jsep-options.mjs';
 import { createProfileArtifactStore } from '../packages/babel-zipenhancer/bench/zip-profile-artifacts.mjs';
+import { missingZipInputs, zipInputs } from './autoresearch-inputs.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const repo = path.resolve(root, '../..');
 if (process.argv.length !== 4 || process.argv[2] !== '--out') throw new Error('Usage: node autoresearch-zipenhancer.mjs --out DIR');
+const missing = missingZipInputs();
+if (missing.length) {
+  console.error(`Skipping ZipEnhancer benchmark: missing local inputs: ${missing.join(', ')}`);
+  process.exit(0);
+}
 if (!process.env.PSMUX_SESSION_NAME) throw new Error('Run under the parent detached psmux controller');
 const out = path.resolve(process.argv[3]);
 await mkdir(out, { recursive: true });
@@ -22,8 +27,8 @@ await mkdir(attempt, { recursive: true });
 const assets = {
   plan: [path.join(root, 'packages/babel-zipenhancer/models/zipenhancer-webgpu.plan.json'), '28a9ece081d3e3bc2dfe1db8ba35d4ddd5cc7e968207e8556b383cc1c1b396c8'],
   weights: [path.join(root, 'packages/babel-zipenhancer/models/zipenhancer-webgpu.weights.bin'), 'a650b70e271b5161d2e5e0cf60ed8c98e38ed5a439936222e054512f481479ed'],
-  audio: ['D:/babel_experiment_runs/babel-editor-model-comparison/speaker-1.wav', '146e7cb0bb6a2a3d75e44c7ad5763b3ea18e45cb7d7b9835eea66e0168d3a01d'],
-  reference: [path.join(repo, '.runs/inference-extraction/zip-before/run-0-speaker-1.wav'), '983c94587423d601186e1cb71cd6f5b75b5353d6ce3d96e0f72710899cf01b7c'],
+  audio: [path.resolve(zipInputs.audio), '146e7cb0bb6a2a3d75e44c7ad5763b3ea18e45cb7d7b9835eea66e0168d3a01d'],
+  reference: [path.resolve(zipInputs.reference), '983c94587423d601186e1cb71cd6f5b75b5353d6ce3d96e0f72710899cf01b7c'],
 };
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashFile = async file => { const hash = createHash('sha256'); for await (const chunk of createReadStream(file)) hash.update(chunk); return hash.digest('hex'); };

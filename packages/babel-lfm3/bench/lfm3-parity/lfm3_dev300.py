@@ -24,11 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-BABEL = Path(os.environ.get("BABEL_EXPERIMENT", "C:/Users/User/Desktop/dev/babel_experiment"))
-sys.path[:0] = [str(BABEL / "scripts"), str(BABEL / "scripts" / "distill_1gb")]
-os.chdir(BABEL)  # corpus paths in clip rows are repository-relative
-
-import numpy as np  # noqa: E402
+import numpy as np
 
 HIDDEN = 2048
 
@@ -242,6 +238,13 @@ def main() -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--accuracy-level", type=int, required=True)
     args = parser.parse_args()
+    if args.command in {"prep", "score"}:
+        checkout = os.environ.get("BABEL_EXPERIMENT")
+        if not checkout or not (Path(checkout) / "scripts" / "lfm3_onnx_parity.py").is_file():
+            parser.error("set BABEL_EXPERIMENT to the local corpus checkout")
+        babel = Path(checkout).resolve()
+        sys.path[:0] = [str(babel / "scripts"), str(babel / "scripts" / "distill_1gb")]
+        os.chdir(babel)  # Corpus audio paths are relative to the checkout.
     return {"prep": prep, "score": score, "logits": logits, "regraph": regraph}[args.command](args)
 
 

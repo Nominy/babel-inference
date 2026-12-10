@@ -8,41 +8,48 @@ import { e2eGroupUnits, e2eRenderSkazUnits, e2eRenderTagged, e2eSpansFromProbs, 
 import { createE2ETagConfig, decodeE2ETagChunk, decodeE2ETagProbabilities, type E2ETagResult, type E2ETagSidecar } from '../src/e2e-tag';
 import type { E2ETextResources } from '../src/e2e-numerals';
 import type { MorphologyResult } from '../src/morphology-analyzer';
+import { localFixtureTests } from './local-fixture-tests';
 
 // Expected values: babel_experiment/scripts/make_e2e_tag_fixtures.py (Python e2e_tag_reference on real ORT fp16 outputs
 // of the exported v1 checkpoint graph and on cached validation log-probs). Morphology answers are the frozen Python
 // ru_numerals ones for every word the SKAZ renderer looks up.
 const root = resolve(import.meta.dirname, 'fixtures/e2e');
 const json = <T>(name: string): T => JSON.parse(readFileSync(resolve(root, name), 'utf8')) as T;
-const scoreBytes = readFileSync(resolve(root, 'scores.f16'));
-const scores = new Uint16Array(scoreBytes.buffer.slice(scoreBytes.byteOffset, scoreBytes.byteOffset + scoreBytes.byteLength));
-const probBytes = readFileSync(resolve(root, 'probs.f32'));
-const frameProbs = new Float32Array(probBytes.buffer.slice(probBytes.byteOffset, probBytes.byteOffset + probBytes.byteLength));
+function binary(name: string): ArrayBuffer {
+  const bytes = readFileSync(resolve(root, name));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
 
 interface Expected {
   labels: number[]; ids: number[]; runs: Array<[number, number]>; units: string[]; probs: number[][];
   spans: E2EAngleSpan[]; text: string;
 }
-const cases = json<{
+interface CorpusCases {
   classes: string[];
   clips: Array<{ clipId: string; frames: number; logProbs: number; angleLogits: number; expected: Expected }>;
   cacheClips: Array<{ clipId: string; kind: 'spans' | 'skaz'; frames: number; logProbs: number; frameProbs: number; expected: Expected }>;
   synthetic: Array<{ frames: number; scores: number; bias: boolean; labels: number[] }>;
   grouping: Array<{ clipId: string; ids: number[]; ranges: Array<[number, number]>; units: string[]; rendered: string[] }>;
   render: Array<{ units: string[]; spans: E2EAngleSpan[]; text: string }>;
-}>('cases.json');
+}
 const config = createE2ETagConfig(json<E2ETagSidecar>('e2e-tag.json'));
-const textResources = json<Omit<E2ETextResources, 'morphology'> & { morphology: Record<string, MorphologyResult> }>('text-resources.json');
-const resources: E2ETextResources = {
-  ...textResources,
-  morphology: {
-    lookup(word) {
-      const answer = textResources.morphology[word];
-      if (!answer) throw new Error(`Fixture lacks the Python morphology answer for ${JSON.stringify(word)}`);
-      return answer;
+const corpusTest = localFixtureTests([resolve(root, 'cases.json')], () => {
+  const cases = json<CorpusCases>('cases.json');
+  const scores = new Uint16Array(binary('scores.f16'));
+  const frameProbs = new Float32Array(binary('probs.f32'));
+  const textResources = json<Omit<E2ETextResources, 'morphology'> & { morphology: Record<string, MorphologyResult> }>('text-resources.json');
+  const resources: E2ETextResources = {
+    ...textResources,
+    morphology: {
+      lookup(word) {
+        const answer = textResources.morphology[word];
+        if (!answer) throw new Error(`Fixture lacks the Python morphology answer for ${JSON.stringify(word)}`);
+        return answer;
+      },
     },
-  },
-};
+  };
+  return { cases, scores, frameProbs, resources };
+});
 const V = config.vocabularySize, K = config.angleClasses.length;
 
 function assertMatches(result: E2ETagResult, expected: Expected, label: string): void {
@@ -55,7 +62,7 @@ function assertMatches(result: E2ETagResult, expected: Expected, label: string):
   assert.equal(result.text, expected.text, label);
 }
 
-test('ORT clips: labels, path, units, unit probabilities, spans and final text equal the Python reference', () => {
+corpusTest('ORT clips: labels, path, units, unit probabilities, spans and final text equal the Python reference', ({ cases, scores, resources }) => {
   assert.ok(cases.clips.length >= 20);
   for (const clip of cases.clips) {
     const logProbs = scores.subarray(clip.logProbs, clip.logProbs + clip.frames * V);
@@ -64,7 +71,7 @@ test('ORT clips: labels, path, units, unit probabilities, spans and final text e
   }
 });
 
-test('cached validation clips with angle spans and SKAZ equal the Python reference', () => {
+corpusTest('cached validation clips with angle spans and SKAZ equal the Python reference', ({ cases, scores, frameProbs, resources }) => {
   assert.ok(cases.cacheClips.some(clip => clip.kind === 'spans') && cases.cacheClips.some(clip => clip.kind === 'skaz'));
   for (const clip of cases.cacheClips) {
     const logProbs = scores.subarray(clip.logProbs, clip.logProbs + clip.frames * V);
@@ -75,7 +82,7 @@ test('cached validation clips with angle spans and SKAZ equal the Python referen
   }
 });
 
-test('synthetic annotation-heavy scores: constrained labels equal the Python reference (with and without bias)', () => {
+corpusTest('synthetic annotation-heavy scores: constrained labels equal the Python reference (with and without bias)', ({ cases, scores }) => {
   for (const [index, item] of cases.synthetic.entries()) {
     const labels = constrainedLabels(scores.subarray(item.scores, item.scores + item.frames * V), item.frames, config.grammar,
       item.bias ? config.bias : undefined);
@@ -83,7 +90,7 @@ test('synthetic annotation-heavy scores: constrained labels equal the Python ref
   }
 });
 
-test('corpus token grouping and SKAZ written forms equal E2ETokenizer.group_units + e2e_skaz.render_units', () => {
+corpusTest('corpus token grouping and SKAZ written forms equal E2ETokenizer.group_units + e2e_skaz.render_units', ({ cases, resources }) => {
   for (const item of cases.grouping) {
     const ranges = e2eGroupUnits(config.tokenizer, item.ids);
     assert.deepEqual(ranges, item.ranges, item.clipId);
@@ -93,7 +100,7 @@ test('corpus token grouping and SKAZ written forms equal E2ETokenizer.group_unit
   }
 });
 
-test('angle span rendering equals e2e_tag_text.render (nesting, crossing, attributes)', () => {
+corpusTest('angle span rendering equals e2e_tag_text.render (nesting, crossing, attributes)', ({ cases }) => {
   for (const item of cases.render) {
     assert.equal(e2eRenderTagged(item.units, item.spans, cases.classes, config.angleRenderAttributes), item.text, JSON.stringify(item));
   }
@@ -113,7 +120,7 @@ test('legacy vocabulary keeps the 3-state annotation grammar; a whole row accept
 
 // Vocabulary v2 (atomic `--`/`...`, quote class): babel_experiment/scripts/make_e2e_polish_fixtures.py (Python
 // e2e_constrained / e2e_tag_text.render on corpus-v3 validation targets, mutations and seeded score matrices).
-const polish = json<{
+interface PolishCases {
   sidecar: E2ETagSidecar;
   grammar: { states: number; lintClasses: number[]; nextSha256: string; nextSample: Array<[number, number, number]>;
     accept: number[]; acceptTerminal: number[] };
@@ -121,12 +128,13 @@ const polish = json<{
   spans: { thresholds: Record<string, number>; cases: Array<{ units: number; probs: number[]; spans: E2EAngleSpan[] }> };
   render: Array<{ units: string[]; spans: E2EAngleSpan[]; text: string }>;
   constrained: Array<{ frames: number; scores: number; labels: number[]; labelsTerminal: number[] }>;
-}>('polish-v2.json');
-const polishBytes = readFileSync(resolve(root, 'polish-v2.f16'));
-const polishScores = new Uint16Array(polishBytes.buffer.slice(polishBytes.byteOffset, polishBytes.byteOffset + polishBytes.byteLength));
-const polishConfig = createE2ETagConfig(polish.sidecar);
+}
+const polishTest = localFixtureTests(['polish-v2.json', 'polish-v2.f16'].map(name => resolve(root, name)), () => {
+  const polish = json<PolishCases>('polish-v2.json');
+  return { polish, polishScores: new Uint16Array(binary('polish-v2.f16')), polishConfig: createE2ETagConfig(polish.sidecar) };
+});
 
-test('v2 lint classes and product grammar tables equal e2e_constrained.Grammar.for_tokenizer', () => {
+polishTest('v2 lint classes and product grammar tables equal e2e_constrained.Grammar.for_tokenizer', ({ polish, polishConfig }) => {
   const grammar = polishConfig.grammar;
   assert.deepEqual(Array.from(e2eLintClasses(polishConfig.tokenizer)), polish.grammar.lintClasses);
   assert.equal(grammar.states, polish.grammar.states);
@@ -138,7 +146,7 @@ test('v2 lint classes and product grammar tables equal e2e_constrained.Grammar.f
   assert.deepEqual(Array.from(grammar.acceptTerminal), polish.grammar.acceptTerminal);
 });
 
-test('v2 accept verdicts (chunk and whole row) equal e2e_constrained.accepts on corpus targets and lint mutations', () => {
+polishTest('v2 accept verdicts (chunk and whole row) equal e2e_constrained.accepts on corpus targets and lint mutations', ({ polish, polishConfig }) => {
   assert.ok(polish.sequences.filter(item => item.kind === 'reference').length >= 300);
   for (const kind of ['double-punctuation', 'dash-dash-after-space', 'soft-sign-pair', 'lowercase-after-period', 'no-terminal-punctuation']) {
     assert.ok(polish.sequences.some(item => item.kind === kind), kind);
@@ -152,7 +160,7 @@ test('v2 accept verdicts (chunk and whole row) equal e2e_constrained.accepts on 
   }
 });
 
-test('v2 seeded scores: constrained labels (chunk and whole row) equal e2e_constrained.constrained_labels', () => {
+polishTest('v2 seeded scores: constrained labels (chunk and whole row) equal e2e_constrained.constrained_labels', ({ polish, polishScores, polishConfig }) => {
   const V2 = polishConfig.vocabularySize;
   for (const [index, item] of polish.constrained.entries()) {
     const values = polishScores.subarray(item.scores, item.scores + item.frames * V2);
@@ -162,7 +170,7 @@ test('v2 seeded scores: constrained labels (chunk and whole row) equal e2e_const
   }
 });
 
-test('v2 quote spans render as ASCII quotes inside angle tags, equal to e2e_tag_text.render', () => {
+polishTest('v2 quote spans render as ASCII quotes inside angle tags, equal to e2e_tag_text.render', ({ polish, polishConfig }) => {
   assert.ok(polish.render.some(item => item.spans.some(span => span.tag === 'цитата')));
   for (const item of polish.render) {
     assert.equal(e2eRenderTagged(item.units, item.spans, polishConfig.angleClasses, polishConfig.angleRenderAttributes), item.text,
@@ -170,7 +178,7 @@ test('v2 quote spans render as ASCII quotes inside angle tags, equal to e2e_tag_
   }
 });
 
-test('v2 unit probabilities -> spans equal evaluate_e2e_tag.spans_from_probs (quote_membership for the quote class)', () => {
+polishTest('v2 unit probabilities -> spans equal evaluate_e2e_tag.spans_from_probs (quote_membership for the quote class)', ({ polish, polishConfig }) => {
   const { thresholds, cases: spanCases } = polish.spans;
   assert.ok(spanCases.some(item => item.spans.some(span => span.tag === 'цитата')));
   for (const [index, item] of spanCases.entries()) {

@@ -250,26 +250,22 @@ test('one row-level LM decode preserves repeated CTC labels, wordpieces and SKAZ
   const rowModel = createE2EModel({ ...sidecar, geometry: { sample_rate: RATE, frame_stride_samples: 640 } }, {
     lm: parseE2ELanguageModel(mini.model), params: { semiring: 'max', beam: 8, topk: 4, prune: 20, alpha: 0, beta: 0 }
   });
-  const fixture = JSON.parse(readFileSync(new URL('./fixtures/e2e/cases.json', import.meta.url), 'utf8'));
-  const textFixture = JSON.parse(readFileSync(new URL('./fixtures/e2e/text-resources.json', import.meta.url), 'utf8'));
-  const fixtureResources: E2ETextResources = { ...textFixture, morphology: { lookup: word => {
-    const answer = textFixture.morphology[word];
-    assert.ok(answer, `Python morphology fixture lacks ${word}`);
-    return answer;
-  } } };
-  const grouped = fixture.grouping[0], skazIndex = grouped.units.findIndex((text: string) => text.startsWith('{СКАЗ:'));
-  assert.ok(skazIndex >= 0);
-  const skazIds: number[] = grouped.ids.slice(...grouped.ranges[skazIndex]);
+  const fixtureResources: E2ETextResources = {
+    numeralValues: { три: { value: 3, kind: 'unit' } },
+    casefold: {},
+    morphology: { lookup: word => ({ lemma: word === 'три' ? 'три' : '', yoForms: [], dateWord: false }) },
+  };
   const id = (piece: string) => {
     const token = rowModel.config.tokenizer.strings.indexOf(piece);
     assert.ok(token >= 0, piece);
     return token;
   };
+  const skazIds = ['{СКАЗ:', ' ', 'т', 'ри', '}'].map(id);
   const cases = [
     { name: 'repeated-label', emissions: [[499, id(' на')], [500, id(' на')]], expected: 'на', resources },
     { name: 'wordpieces', emissions: [[499, id(' по')], [500, id('ка')]], expected: 'пока', resources },
     { name: 'skaz', emissions: skazIds.map((token, index) => [496 + 2 * index, token]),
-      expected: grouped.rendered[skazIndex] as string, resources: fixtureResources }
+      expected: '3 {СКАЗ: три}', resources: fixtureResources }
   ];
   for (const item of cases) {
     const frames = 620, scores = new Float32Array(frames * V).fill(-100), angles = new Float32Array(frames * K).fill(-10);
@@ -309,9 +305,8 @@ test('float16 feature packing uses IEEE-754 round-to-nearest-even values', () =>
 });
 
 test('draft rows retain the service UUID for identical prepared PCM and boundaries', async () => {
-  const rowId = await draftRowId('parity-RU-tx-gold-bg-noise', 'track-2',
-    'fec29e8d1bb38a0018d20a1633b2840c1fccdd4c415b87ab5ae5bfc914cd6fec', 4_000, 505_600);
-  assert.equal(rowId, '2263f035-ecb5-5d9e-9df2-280bcb91adbc');
-  assert.notEqual(await draftRowId('parity-RU-tx-gold-bg-noise', 'track-2',
-    'fec29e8d1bb38a0018d20a1633b2840c1fccdd4c415b87ab5ae5bfc914cd6fec', 4_000, 505_760), rowId);
+  const pcmSha256 = 'a'.repeat(64);
+  const rowId = await draftRowId('synthetic-task', 'track-2', pcmSha256, 4_000, 505_600);
+  assert.equal(rowId, 'b04223be-cf69-58e6-bad8-4f1e1c846fea');
+  assert.notEqual(await draftRowId('synthetic-task', 'track-2', pcmSha256, 4_000, 505_760), rowId);
 });

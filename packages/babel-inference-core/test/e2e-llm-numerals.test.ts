@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { e2eLlmNumeralText } from '../src/e2e-text';
 import type { E2ETextResources } from '../src/e2e-numerals';
 
-// Numeral lemmas as the frozen morphology answers them (ru_numerals.lemma) for the words of these cases. The full
-// rule is checked against babel_experiment_runs/lfm3-data-efficient/m11/numeral_rule.py on 3,633 real texts with the
-// bundle's resources (m11/staging/numeral-parity.ts).
+// Numeral lemmas as the reference morphology answers them (`ru_numerals.lemma`).
 const lemmas: Record<string, string> = {
   первая: 'первый', первый: 'первый', девятого: 'девятый', восьмого: 'восьмой', первого: 'первый', двенадцати: 'двенадцать',
   четырнадцати: 'четырнадцать', двадцати: 'двадцать', двух: 'два', семь: 'семь', десяти: 'десять', одиннадцати: 'одиннадцать',
@@ -22,20 +20,20 @@ const resources: E2ETextResources = {
 const fix = (text: string) => e2eLlmNumeralText(text, resources);
 
 test('LLM numerals: the spoken words decide the digits beside a СКАЗ tag', () => {
-  // The decoder's typical slips (owner's edits of 2026-11-12): clock halves, ranges, plain numbers, ordinal endings.
-  assert.equal(fix('часов или 1:30 {СКАЗ: полдевятого} даже.'), 'часов или 8:30 {СКАЗ: полдевятого} даже.');
-  assert.equal(fix('до 8:30 {СКАЗ: полвосьмого} вечера'), 'до 7:30 {СКАЗ: полвосьмого} вечера');
-  assert.equal(fix('в 1:30 {СКАЗ: полпервого}'), 'в 12:30 {СКАЗ: полпервого}');
-  assert.equal(fix('там 14-14. {СКАЗ: двенадцати четырнадцати} Тошнило.'), 'там 12-14. {СКАЗ: двенадцати четырнадцати} Тошнило.');
-  assert.equal(fix('раньше 20:00 {СКАЗ: двадцати двух}. И'), 'раньше 22 {СКАЗ: двадцати двух}. И');
-  assert.equal(fix('там 1 {СКАЗ: первая} работа'), 'там 1-я {СКАЗ: первая} работа');
-  assert.equal(fix('это 5 000, {СКАЗ: пять тысяч} да'), 'это 5000, {СКАЗ: пять тысяч} да');
+  // Clock halves, ranges, plain numbers, ordinal endings and grouping.
+  assert.equal(fix('маяк включится в 1:30 {СКАЗ: полдевятого}.'), 'маяк включится в 8:30 {СКАЗ: полдевятого}.');
+  assert.equal(fix('фонарь горел до 8:30 {СКАЗ: полвосьмого} вечера'), 'фонарь горел до 7:30 {СКАЗ: полвосьмого} вечера');
+  assert.equal(fix('автомат выключится в 1:30 {СКАЗ: полпервого}'), 'автомат выключится в 12:30 {СКАЗ: полпервого}');
+  assert.equal(fix('около 14-14. {СКАЗ: двенадцати четырнадцати} Замерили.'), 'около 12-14. {СКАЗ: двенадцати четырнадцати} Замерили.');
+  assert.equal(fix('около 20:00 {СКАЗ: двадцати двух}. Записал.'), 'около 22 {СКАЗ: двадцати двух}. Записал.');
+  assert.equal(fix('это 1 {СКАЗ: первая} станция'), 'это 1-я {СКАЗ: первая} станция');
+  assert.equal(fix('будет 5 000, {СКАЗ: пять тысяч} точно'), 'будет 5000, {СКАЗ: пять тысяч} точно');
 });
 
 test('LLM numerals: what the words do not contradict, or the rules cannot spell, stays as decoded', () => {
   for (const text of [
-    'за 3 {СКАЗ: три} минуты', '100% {СКАЗ: сто процентов} да', 'в 7:00 {СКАЗ: семь} утра', 'до 10:00-11:00 {СКАЗ: десяти одиннадцати}',
-    'GPT {СКАЗ: джи пи ти} тут', '2,5 {СКАЗ: два с половиной} года', 'где-то {СКАЗ: три} раза', 'три раза и 3 раза', 'без тегов [смешок] <смех-в-речи> да </смех-в-речи>',
+    'за 3 {СКАЗ: три} секунды', '100% {СКАЗ: сто процентов} заряда', 'в 7:00 {СКАЗ: семь} утра', 'до 10:00-11:00 {СКАЗ: десяти одиннадцати}',
+    'GPT {СКАЗ: джи пи ти} запущен', '2,5 {СКАЗ: два с половиной} метра', 'около {СКАЗ: три} раз', 'три лампы и 3 окна', 'без цифр [смешок] <смех-в-речи> ага </смех-в-речи>',
   ]) assert.equal(fix(text), text, text);
   // No tag is added or removed and nothing outside a `written {СКАЗ: …}` pair moves.
   const mixed = 'Ну, 1 {СКАЗ: первая} и 3 {СКАЗ: три}, а потом семь';

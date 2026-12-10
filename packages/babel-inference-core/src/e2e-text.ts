@@ -209,7 +209,7 @@ const LLM_SKAZ = /([0-9]{1,3}(?: [0-9]{3})+\S*|\S+)(\s*)\{СКАЗ:\s*([^{}]*?)\
  * "пол<ordinal>" clock times and replaces digits that disagree. Kept as decoded: a written form without digits, words
  * the rules cannot spell, and a clock time whose hours the words name (`7:00 {СКАЗ: семь}`). Whether a numeral is
  * tagged at all stays the decoder's decision: no tag is added or removed.
- * (babel_experiment_runs/lfm3-data-efficient/m11/numeral_rule.py `fix`.) */
+ * Reference: `numeral_rule.py` (`fix`). */
 export function e2eLlmNumeralText(text: string, resources: E2ETextResources): string {
   return text.replace(LLM_SKAZ, (whole: string, written: string, gap: string, spoken: string, next: string) => {
     const mark = END_PUNCT.exec(written);
