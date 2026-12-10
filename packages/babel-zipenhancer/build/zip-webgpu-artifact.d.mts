@@ -22,6 +22,18 @@ export interface ZipWebGpuArtifactMetadata {
   chunkSeconds: number;
   strideSeconds: number;
   inputFrames: number;
+  vocalGuard?: {
+    modelPath: string;
+    frontendPath: string;
+    modelSha256: string;
+    frontendSha256: string;
+    floorDb: number;
+    collapseDb: number;
+    guardThresh: number;
+    rescueFloor: number;
+    padFrames: number;
+    smoothFrames: number;
+  };
   implementation: Record<string, string>;
 }
 export function prepareZipWebGpuArtifact(inputs?: { sha256(file: string): Promise<string> }): Promise<ZipWebGpuArtifactMetadata>;

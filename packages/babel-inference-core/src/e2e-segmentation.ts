@@ -1,5 +1,6 @@
 import { resamplePoly } from './audio-dsp';
 import type { MultiPeerMode } from './contracts';
+import { float16ToFloat32 } from './e2e-decoder';
 
 /** Inference-only port of segmentation_head.py and segmentation_edges.py (accepted v1).
  * All clocks start at original track time zero. No activity-based admission, labels,
@@ -183,24 +184,112 @@ export function refineSegmentationRows(rows: readonly SegmentationRow[], db: Flo
   return result;
 }
 
-/** Locked constrained decoder: on .6/off .3, bridge STRICTLY <.3s, min .2s,
- * no boundary-peak splitting, then Pipeline-A +/-200ms refinement. */
-export function segmentationCandidates(probs: Float32Array, db: Float32Array): SegmentationRow[] {
+export interface SegmentationCandidateOptions {
+  on?: number;
+  off?: number;
+  minGapSeconds?: number;
+  minRowSeconds?: number;
+  refineWindowSeconds?: number;
+}
+
+/** Extract 40ms CTC auxiliary posteriors [T, 4] = [p_nonblank, p_tag, p_max_nonblank, norm_entropy]
+ * matching scripts/unified_v3/train_seg_v3.py extract_lane_cache. */
+export function extractSegmentationCtcAux(
+  logProbs: Uint16Array, frames: number, vocabularySize: number, blankId: number, tagTokenIds: ReadonlySet<number>
+): Float32Array {
+  const out = new Float32Array(frames * 4);
+  const invLogV = 1 / Math.max(1e-6, Math.log(Math.max(2, vocabularySize)));
+  for (let t = 0; t < frames; t++) {
+    const base = t * vocabularySize;
+    let pBlank = 0, pTag = 0, pMaxNb = 0, entropy = 0;
+    for (let v = 0; v < vocabularySize; v++) {
+      const lp = float16ToFloat32(logProbs[base + v]!);
+      const p = Math.exp(lp);
+      if (v === blankId) pBlank = p;
+      else {
+        if (p > pMaxNb) pMaxNb = p;
+        if (tagTokenIds.has(v)) pTag += p;
+      }
+      if (p > 0) entropy -= p * lp;
+    }
+    const at = t * 4;
+    out[at] = Math.min(1, Math.max(0, 1 - pBlank));
+    out[at + 1] = Math.min(1, Math.max(0, pTag));
+    out[at + 2] = Math.min(1, Math.max(0, pMaxNb));
+    out[at + 3] = Math.min(1, Math.max(0, entropy * invLogV));
+  }
+  return out;
+}
+
+/** Pool 10ms VocalGuard probabilities [T10, 2] into 40ms [frames40ms, 4] = [mean_v, max_v, mean_f, max_f]
+ * matching scripts/unified_v3/train_seg_v3.py pool_guard_40ms. */
+export function poolVocalGuardAux(guardProbs10ms: Float32Array, frames40ms: number, start40ms = 0): Float32Array {
+  const out = new Float32Array(frames40ms * 4);
+  const total10 = Math.floor(guardProbs10ms.length / 2);
+  const s10 = start40ms * 4, e10 = Math.min(total10, (start40ms + frames40ms) * 4);
+  if (e10 <= s10) return out;
+  const avail = e10 - s10, full = Math.floor(avail / 4);
+  for (let i = 0; i < full; i++) {
+    let sv = 0, mv = -Infinity, sf = 0, mf = -Infinity;
+    for (let j = 0; j < 4; j++) {
+      const idx = (s10 + i * 4 + j) * 2;
+      const pv = guardProbs10ms[idx]!, pf = guardProbs10ms[idx + 1]!;
+      sv += pv; if (pv > mv) mv = pv;
+      sf += pf; if (pf > mf) mf = pf;
+    }
+    const at = i * 4;
+    out[at] = sv / 4; out[at + 1] = mv; out[at + 2] = sf / 4; out[at + 3] = mf;
+  }
+  if (full < frames40ms && avail > full * 4) {
+    const rem = avail - full * 4;
+    let sv = 0, mv = -Infinity, sf = 0, mf = -Infinity;
+    for (let j = 0; j < rem; j++) {
+      const idx = (s10 + full * 4 + j) * 2;
+      const pv = guardProbs10ms[idx]!, pf = guardProbs10ms[idx + 1]!;
+      sv += pv; if (pv > mv) mv = pv;
+      sf += pf; if (pf > mf) mf = pf;
+    }
+    const at = full * 4;
+    out[at] = sv / rem; out[at + 1] = mv; out[at + 2] = sf / rem; out[at + 3] = mf;
+  }
+  return out;
+}
+
+/** Pack 40ms ctc_aux and guard_aux into [chunk.frames, 4] matching packSegmentationChunk padding. */
+export function packSegmentationAuxChunk(ctcAux: Float32Array, guardAux: Float32Array, chunk: SegmentationChunk): {
+  ctcAux: Float32Array; guardAux: Float32Array;
+} {
+  const count = chunk.end - chunk.start;
+  const ctc = new Float32Array(chunk.frames * 4), guard = new Float32Array(chunk.frames * 4);
+  if (count > 0) {
+    ctc.set(ctcAux.subarray(chunk.start * 4, chunk.end * 4));
+    guard.set(guardAux.subarray(chunk.start * 4, chunk.end * 4));
+  }
+  return { ctcAux: ctc, guardAux: guard };
+}
+
+/** Locked constrained decoder: defaults match v1 (on .6/off .3, bridge STRICTLY <.3s, min .2s,
+ * no boundary-peak splitting, then Pipeline-A +/-200ms refinement). v3 passes on .65/off .35/min_gap .35. */
+export function segmentationCandidates(probs: Float32Array, db: Float32Array, options: SegmentationCandidateOptions = {}): SegmentationRow[] {
   if (probs.length % 3) throw new Error('Expected [T,3] sigmoid probabilities.');
+  const on = options.on ?? 0.6, off = options.off ?? 0.3;
+  const minGap = options.minGapSeconds ?? 0.3, minRow = options.minRowSeconds ?? 0.2;
+  const refineWindow = options.refineWindowSeconds ?? 0.2;
+  const minFrames = Math.round(minRow / 0.04);
   const runs: [number, number][] = [];
   let start = -1;
   const frames = probs.length / 3;
   for (let i = 0; i <= frames; i++) {
     const p = i === frames ? -Infinity : probs[i * 3];
-    if (start < 0 && p >= 0.6) start = i;
-    if (start >= 0 && p < 0.3) {
+    if (start < 0 && p >= on) start = i;
+    if (start >= 0 && p < off) {
       const previous = runs[runs.length - 1];
-      if (previous && (start - previous[1]) * 0.04 < 0.3 - 1e-9) previous[1] = i;
+      if (previous && (start - previous[1]) * 0.04 < minGap - 1e-9) previous[1] = i;
       else runs.push([start, i]);
       start = -1;
     }
   }
-  return refineSegmentationRows(runs.filter(([a, b]) => b - a >= 5).map(([a, b]) => [round6(a * 0.04), round6(b * 0.04)]), db);
+  return refineSegmentationRows(runs.filter(([a, b]) => b - a >= minFrames).map(([a, b]) => [round6(a * 0.04), round6(b * 0.04)]), db, refineWindow);
 }
 
 /** Ordinary model edges receive NO padding. Only missing/inverted predictions use

@@ -12,10 +12,11 @@ export function resolveZipWebGpuAsset(name) {
   if (!zipWebGpuAssets.includes(name)) throw new Error(`Unknown ZipEnhancer asset: ${name}`);
   return path.join(root, 'models', name);
 }
-const checkpoint = 'b18896915e27a821585584221d0c0820f35e12145315ae3f1e73ccd5a68d195f';
-const graph = '2f18c8f7ff10a2702d6243ce1230db9e73e6804dd6cd7b20d8e191ee06924016';
+const checkpoint = '3f68797b3936d2abf27e607431bc3b45867849c87ef073b2f770f9b8e42b6c8c';
+const graph = '36118dc88e6d8f3ade68f2f5920b600f99df2fcb78664a7871c585177fcf0d1b';
+const vocalGuardGraph = '92ea507a51f58f0ab237985de3e58e7773a9cf5aae330b3e769b0589b6ef3d44';
 export const zipWebGpuAssets = ['zipenhancer-webgpu.plan.json', 'zipenhancer-webgpu.weights.bin',
-  'zipenhancer.LICENSE', 'zipenhancer.NOTICE'];
+  'vocal-guard.onnx', 'vocal-guard-frontend.json', 'zipenhancer.LICENSE', 'zipenhancer.NOTICE'];
 
 const tensorTypes = new Set([1, 6, 7, 9]);
 export function assertZipWebGpuFloat32Plan(plan) {
@@ -52,6 +53,11 @@ export async function prepareZipWebGpuArtifact(inputs = uncachedBuildInputs) {
   assertZipWebGpuFloat32Plan(plan);
   const weightsPath = path.join(root, 'models', zipWebGpuAssets[1]);
   if ((await stat(weightsPath)).size !== plan.weights.byteLength || await inputs.sha256(weightsPath) !== plan.weights.sha256) throw new Error('Browser ZipEnhancer weight digest/length mismatch');
+  const vocalGuardPath = path.join(root, 'models', 'vocal-guard.onnx');
+  const vocalGuardFrontendPath = path.join(root, 'models', 'vocal-guard-frontend.json');
+  const vocalGuardSha256 = await inputs.sha256(vocalGuardPath);
+  if (vocalGuardSha256 !== vocalGuardGraph) throw new Error('Browser ZipEnhancer VocalGuard digest mismatch');
+  const vocalGuardFrontendSha256 = await inputs.sha256(vocalGuardFrontendPath);
   const core = path.join(root, 'src');
   const runtimeFiles = (await readdir(core)).filter(name => /^zipenhancer-webgpu.*\.(?:ts|mjs)$/.test(name)).map(name => `src/${name}`);
   if (!runtimeFiles.includes('src/zipenhancer-webgpu.ts') || !runtimeFiles.includes('src/zipenhancer-webgpu-attention.ts')) throw new Error('Browser ZipEnhancer runtime sources are incomplete');
@@ -73,16 +79,21 @@ export async function prepareZipWebGpuArtifact(inputs = uncachedBuildInputs) {
     ...ortFiles.map(name => [`${ortPackage}/${name}`, path.join(ortRoot, name)])].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
   const implementation = Object.fromEntries(await Promise.all(sources.map(async ([name, filename]) => [name, digest(await readFile(filename))])));
   const planSha256 = digest(planBytes);
+  const vocalGuard = {
+    modelPath: 'models/vocal-guard.onnx', frontendPath: 'models/vocal-guard-frontend.json',
+    modelSha256: vocalGuardSha256, frontendSha256: vocalGuardFrontendSha256,
+    floorDb: -75, collapseDb: -42, guardThresh: 0.62, rescueFloor: 0.22, padFrames: 4, smoothFrames: 17,
+  };
   const identity = { schema: 'babel-zip-webgpu-artifact-v1', planSha256, weightsSha256: plan.weights.sha256,
-    kernelAbi: plan.kernelAbi, precision: plan.precision, implementation, vendorSources: kernelSourceHashes };
+    vocalGuard, kernelAbi: plan.kernelAbi, precision: plan.precision, implementation, vendorSources: kernelSourceHashes };
   const metadata = {
-    id: 'zipenhancer-webgpu-2026-10-09-r1', sha256: digest(JSON.stringify(identity)),
+    id: 'zipenhancer-v3-vocal-2026-12-10-r1', sha256: digest(JSON.stringify(identity)),
     checkpointSha256: checkpoint, sourceGraphSha256: graph, planSha256,
     weightsSha256: plan.weights.sha256, weightsByteLength: plan.weights.byteLength,
     planPath: `models/${zipWebGpuAssets[0]}`, weightsPath: `models/${zipWebGpuAssets[1]}`,
     precision: plan.precision, kernelAbi: plan.kernelAbi, sampleRate: 16000,
     fftSize: 400, hopSize: 100, winSize: 400, compressFactor: 0.3,
-    chunkSeconds: 4, strideSeconds: 3, inputFrames: 641, implementation,
+    chunkSeconds: 4, strideSeconds: 3, inputFrames: 641, vocalGuard, implementation,
   };
   const destination = zipWebGpuDescriptorPath;
   const text = `${JSON.stringify(metadata, null, 2)}\n`;

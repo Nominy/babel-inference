@@ -115,30 +115,59 @@ function expect(value: Document, expected: Document): void {
     throw new Error(`Unsupported shared segmentation geometry: ${key}.`);
   }
 }
+export interface SegmentationDecoderConfig {
+  on: number;
+  off: number;
+  minGapSeconds: number;
+  minRowSeconds: number;
+  refineWindowSeconds: number;
+  halfWindowFrames: number;
+  padStartSeconds: number;
+  padEndSeconds: number;
+}
 export interface SegmentationModel {
-  graphs: Record<'segmentation' | 'edges', { bytes: number }>;
+  schema: 'babel-e2e-segmentation-v1' | 'babel-e2e-segmentation-v3';
+  graphs: Record<'segmentation' | 'edges', { bytes: number }> & { vocalGuard?: { bytes: number } };
+  decoder: SegmentationDecoderConfig;
+  standalone: boolean;
   edge: EdgeFrontendCoefficients;
 }
 
 /** Reject unsupported geometry rather than silently approximate it. */
 export function parseSegmentationModel(value: Document): SegmentationModel {
-  expect(value, { schema: 'babel-e2e-segmentation-v1' });
+  const schema = value.schema;
+  if (schema !== 'babel-e2e-segmentation-v1' && schema !== 'babel-e2e-segmentation-v3') {
+    throw new Error('Unsupported shared segmentation geometry: schema.');
+  }
+  const v3 = schema === 'babel-e2e-segmentation-v3';
   expect(object(value.encoderFeatures), { dtype: 'float16', sampleRate: 16000, frameSamples: 640, frameSeconds: 0.04,
     dimension: 768, sampleOrigin: 0, coreSamples: 320000, contextSamples: 64000, windowStartLatticeSamples: 640 });
-  expect(object(value.rowHead), { architecture: 'SegmentationHead v1', receptiveRadiusFrames: 126,
-    inferenceCoreFrames: 750, inferenceContextFrames: 128, probabilityTransform: 'sigmoid', channels: ['inside', 'start', 'end'] });
+  if (v3) {
+    expect(object(value.rowHead), { architecture: 'SegmentationHead v3', receptiveRadiusFrames: 126,
+      inferenceCoreFrames: 750, inferenceContextFrames: 128, probabilityTransform: 'sigmoid', channels: ['inside', 'start', 'end'] });
+  } else {
+    expect(object(value.rowHead), { architecture: 'SegmentationHead v1', receptiveRadiusFrames: 126,
+      inferenceCoreFrames: 750, inferenceContextFrames: 128, probabilityTransform: 'sigmoid', channels: ['inside', 'start', 'end'] });
+  }
   expect(object(value.energy), { hopSamples: 160, amplitudeFloor: 1 / 32768, aggregationFrames: 4,
     channels: ['own_max', 'own_mean', 'other_max', 'other_mean', 'own_max-other_max', 'own_mean-other_mean'] });
   const decoder = object(value.decoder);
-  expect(decoder, { refineWindowSeconds: 0.2, edgeDecoder: 'argmax', halfWindowFrames: 30, frameSeconds: 0.01,
+  const halfWindowFrames = v3 ? 50 : 30;
+  expect(decoder, { refineWindowSeconds: 0.2, edgeDecoder: 'argmax', halfWindowFrames, frameSeconds: 0.01,
     fallbackThreshold: 0, ordinaryOutwardPadSeconds: 0, exceptionalFallbackPadStartSeconds: 0.04,
     exceptionalFallbackPadEndSeconds: 0.045, maskLogit: -10000, groundTruthFiltering: false });
-  expect(object(decoder.coarse), { on: 0.6, off: 0.3, min_gap_seconds: 0.3, min_row_seconds: 0.2,
-    boundary_peak: null, refine_window_seconds: 0, pad_seconds: 0 });
+  const coarse = object(decoder.coarse);
+  if (v3) {
+    expect(coarse, { on: 0.65, off: 0.35, min_gap_seconds: 0.35, min_row_seconds: 0.2,
+      boundary_peak: null, refine_window_seconds: 0, pad_seconds: 0 });
+  } else {
+    expect(coarse, { on: 0.6, off: 0.3, min_gap_seconds: 0.3, min_row_seconds: 0.2,
+      boundary_peak: null, refine_window_seconds: 0, pad_seconds: 0 });
+  }
   const edge = object(value.edgeFrontend);
   expect(edge, { bands: 64, hop: 160, window: 400, windowType: 'hann-symmetric', left: 120, fft: 512,
     fmin: 60, fmax: 7800, powerFloor: 1e-10, sampleRate: 16000, filterbankShape: [64, 257],
-    filterbankLayout: 'row-major', cacheDtype: 'float16', inputWindowsFp16Roundtrip: true, v1_prob_inputs: false });
+    filterbankLayout: 'row-major', cacheDtype: 'float16', inputWindowsFp16Roundtrip: !v3, v1_prob_inputs: v3 });
   expect(object(edge.normalization), { scope: 'per-lane per-band', decimalPlaces: 5, stdFloor: 0.001 });
   const coefficients = (key: string, size: number) => {
     const array = edge[key];
@@ -148,14 +177,23 @@ export function parseSegmentationModel(value: Document): SegmentationModel {
     return Float32Array.from(array);
   };
   const graphs = {} as SegmentationModel['graphs'];
+  const segInputs = v3
+    ? [{ name: 'own_features', dtype: 'float16', shape: ['B', 'T', 768] },
+       { name: 'other_features', dtype: 'float16', shape: ['B', 'T', 768] },
+       { name: 'energy', dtype: 'float32', shape: ['B', 'T', 6] },
+       { name: 'ctc_aux', dtype: 'float32', shape: ['B', 'T', 4] },
+       { name: 'guard_aux', dtype: 'float32', shape: ['B', 'T', 4] },
+       { name: 'valid', dtype: 'bool', shape: ['B', 'T'] }]
+    : [{ name: 'own_features', dtype: 'float16', shape: ['B', 'T', 768] },
+       { name: 'other_features', dtype: 'float16', shape: ['B', 'T', 768] },
+       { name: 'energy', dtype: 'float32', shape: ['B', 'T', 6] },
+       { name: 'valid', dtype: 'bool', shape: ['B', 'T'] }];
+  const edgeWidth = 2 * halfWindowFrames + 1;
+  const edgeChannels = v3 ? 77 : 71;
   const io = {
-    segmentation: { inputs: [
-      { name: 'own_features', dtype: 'float16', shape: ['B', 'T', 768] },
-      { name: 'other_features', dtype: 'float16', shape: ['B', 'T', 768] },
-      { name: 'energy', dtype: 'float32', shape: ['B', 'T', 6] }, { name: 'valid', dtype: 'bool', shape: ['B', 'T'] }],
-    outputs: [{ name: 'logits', dtype: 'float32', shape: ['B', 'T', 3] }] },
-    edges: { inputs: [{ name: 'windows', dtype: 'float32', shape: ['E', 61, 71] }],
-      outputs: [{ name: 'logits', dtype: 'float32', shape: ['E', 61] }] }
+    segmentation: { inputs: segInputs, outputs: [{ name: 'logits', dtype: 'float32', shape: ['B', 'T', 3] }] },
+    edges: { inputs: [{ name: 'windows', dtype: 'float32', shape: ['E', edgeWidth, edgeChannels] }],
+      outputs: [{ name: 'logits', dtype: 'float32', shape: ['E', edgeWidth] }] }
   };
   for (const name of ['segmentation', 'edges'] as const) {
     const graph = object(object(value.graphs)[name]);
@@ -165,5 +203,30 @@ export function parseSegmentationModel(value: Document): SegmentationModel {
     }
     graphs[name] = { bytes: graph.bytes as number };
   }
-  return { graphs, edge: { hann: coefficients('hann', 400), filterbank: coefficients('filterbank', 64 * 257) } };
+  if (v3) {
+    const guard = object(object(value.graphs).vocalGuard);
+    expect(guard, { file: 'vocal-guard.onnx', precision: 'float32',
+      inputs: [{ name: 'mel_db', dtype: 'float32', shape: ['B', 'T', 65] }],
+      outputs: [{ name: 'logits', dtype: 'float32', shape: ['B', 'T', 2] }] });
+    if (!Number.isSafeInteger(guard.bytes) || (guard.bytes as number) <= 0) {
+      throw new Error('Segmentation graph vocalGuard has an invalid byte length.');
+    }
+    graphs.vocalGuard = { bytes: guard.bytes as number };
+  }
+  return {
+    schema,
+    graphs,
+    decoder: {
+      on: coarse.on as number,
+      off: coarse.off as number,
+      minGapSeconds: coarse.min_gap_seconds as number,
+      minRowSeconds: coarse.min_row_seconds as number,
+      refineWindowSeconds: decoder.refineWindowSeconds as number,
+      halfWindowFrames,
+      padStartSeconds: decoder.exceptionalFallbackPadStartSeconds as number,
+      padEndSeconds: decoder.exceptionalFallbackPadEndSeconds as number
+    },
+    standalone: v3 ? value.standalone !== false : false,
+    edge: { hann: coefficients('hann', 400), filterbank: coefficients('filterbank', 64 * 257) }
+  };
 }

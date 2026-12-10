@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assembleSegmentationRows, loudestSegmentationPeer, originalSegmentationAudio, packSegmentationChunk, refineSegmentationRows,
+import { assembleSegmentationRows, extractSegmentationCtcAux, loudestSegmentationPeer, originalSegmentationAudio,
+  packSegmentationAuxChunk, packSegmentationChunk, poolVocalGuardAux, refineSegmentationRows,
   segmentationCandidates, segmentationChunks, segmentationDbfs, segmentationEnergy, segmentationPeer, SEGMENTATION_DB_FLOOR,
   type PackedSegmentationChunk, type SegmentationChunk, type SegmentationPeer, type SegmentationRow } from '../src/e2e-segmentation';
 import { createEdgeMelReader, createEdgeStatisticsAccumulator, decodeEdgeLogits, packEdgeWindows,
-  segmentationEdgeRequests } from '../src/e2e-edge-frontend';
+  packEdgeWindowsV3, segmentationEdgeRequests, vocalGuardDbfs } from '../src/e2e-edge-frontend';
+import { float32ToFloat16 } from '../src/audio-dsp';
 
 const golden = JSON.parse(readFileSync(new URL('./fixtures/local-e2e-segmentation-golden.json', import.meta.url), 'utf8')) as {
   candidates: { name: string; probs: number[]; db: number[]; rows: SegmentationRow[] }[];
@@ -240,4 +242,50 @@ test('silent 3+ lane mode packs every lane exactly as that lane timed alone; a m
       Buffer.from(packEdgeWindows(requests, own.db, alone?.edgeDb ?? null, stats, mel).data.buffer));
   }
   assert.throws(() => segmentationPeer(lanes, 0, frames, dim), /explicit multi-peer mode/);
+});
+
+test('segmentation-v3 CTC aux, VocalGuard pooling, 101x77 edge windows and half-50 argmax decode', () => {
+  const frames40 = 4, frames10 = 16, vocab = 5, blankId = 4;
+  const logProbs = new Uint16Array(frames40 * vocab);
+  for (let t = 0; t < frames40; t++) {
+    const probs = t === 1 ? [0.05, 0.7, 0.1, 0.05, 0.1] : [0.01, 0.01, 0.01, 0.02, 0.95];
+    for (let v = 0; v < vocab; v++) logProbs[t * vocab + v] = float32ToFloat16(Math.log(probs[v]!));
+  }
+  const ctcAux = extractSegmentationCtcAux(logProbs, frames40, vocab, blankId, new Set([1, 2]));
+  assert.ok(Math.abs(ctcAux[4]! - 0.9) < 1e-2 && Math.abs(ctcAux[5]! - 0.8) < 1e-2 && Math.abs(ctcAux[6]! - 0.7) < 1e-2);
+  assert.ok(ctcAux[0]! < 0.06 && ctcAux[3]! >= 0 && ctcAux[3]! <= 1);
+
+  const guard10 = new Float32Array(frames10 * 2);
+  for (let i = 0; i < 4; i++) { guard10[(4 + i) * 2] = 0.2 + i * 0.2; guard10[(4 + i) * 2 + 1] = 0.1 + i * 0.1; }
+  const guardAux = poolVocalGuardAux(guard10, frames40);
+  assert.ok(Math.abs(guardAux[4]! - 0.5) < 1e-6 && Math.abs(guardAux[5]! - 0.8) < 1e-6);
+  assert.ok(Math.abs(guardAux[6]! - 0.25) < 1e-6 && Math.abs(guardAux[7]! - 0.4) < 1e-6);
+
+  const chunk: SegmentationChunk = { coreStart: 0, coreEnd: 4, start: 0, end: 4, frames: 6 };
+  const auxChunk = packSegmentationAuxChunk(ctcAux, guardAux, chunk);
+  assert.equal(auxChunk.ctcAux.length, 24);
+  assert.deepEqual(Array.from(auxChunk.ctcAux.subarray(16)), [0, 0, 0, 0, 0, 0, 0, 0]);
+
+  const vgDb = vocalGuardDbfs(new Float32Array(320));
+  assert.equal(vgDb.length, 2);
+  assert.equal(vgDb[0], -100);
+
+  const ownDb = new Float32Array(frames10).fill(-30);
+  const segProbs = new Float32Array(frames40 * 3).fill(0.5);
+  const stats = { mean: new Float32Array(64), std: new Float32Array(64).fill(1) };
+  const requests = [{ row: 0, kind: 0 as const, centre: 5 }, { row: 0, kind: 1 as const, centre: 12 }];
+  const packed = packEdgeWindowsV3(requests, ownDb, null, segProbs, ctcAux, guard10, stats, (_, t) => t.fill(0.25));
+  assert.equal(packed.data.length, 2 * 101 * 77);
+  assert.equal(packed.valid.length, 2 * 101);
+  // Edge 0 centre=5 -> position 50 is frame 5 (inside), position 44 is frame -1 (outside)
+  assert.equal(packed.valid[44], 0);
+  assert.equal(packed.valid[45], 1);
+  assert.equal(packed.valid[50], 1);
+  assert.equal(packed.data[50 * 77 + 75], 1);
+  assert.equal(packed.data[50 * 77 + 76], 0);
+  assert.equal(packed.data[(101 + 50) * 77 + 75], -1);
+  const logits = new Float32Array(2 * 101).fill(-10);
+  logits[52] = 5; // centre 5 -> frame 7 -> 0.07s
+  logits[101 + 54] = 5; // centre 12 -> frame 16 (track tail boundary) -> 0.16s
+  assert.deepEqual(decodeEdgeLogits(logits, packed.valid, requests, 50), [0.07, 0.16]);
 });

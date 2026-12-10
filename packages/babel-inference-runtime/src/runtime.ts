@@ -4,9 +4,10 @@ import { ASR_MEL_BINS as MEL_BINS, featureFrameCount, parseAsrFrontend, type Asr
 import { LocalAsrFrontendClient } from '@nominy/babel-inference-core/asr-frontend-client';
 import { float32ToFloat16 } from '@nominy/babel-inference-core/audio-dsp';
 import { originalSegmentationAudio, segmentationDbfs, segmentationChunks, packSegmentationChunk,
+  packSegmentationAuxChunk, extractSegmentationCtcAux, poolVocalGuardAux,
   segmentationCandidates, assembleSegmentationRows, segmentationPeer, type SegmentationPeer } from '@nominy/babel-inference-core/e2e-segmentation';
 import { createEdgeMelReader, createEdgeStatisticsAccumulator, segmentationEdgeRequests, packEdgeWindows,
-  decodeEdgeLogits, edgeHalfToFloat } from '@nominy/babel-inference-core/e2e-edge-frontend';
+  packEdgeWindowsV3, vocalGuardDbfs, decodeEdgeLogits, edgeHalfToFloat } from '@nominy/babel-inference-core/e2e-edge-frontend';
 import { SHARED_FEATURE_DIM, SHARED_FRAME_SAMPLES, sharedFrameCount, sharedEncoderWindows, rowDecodeWindow, rowFrameSpan,
   learnedRowSamples, llmPieceAudio, llmRowPieces, parseSegmentationModel, type SegmentationModel, type LearnedRow } from '@nominy/babel-inference-core/e2e-shared';
 import { parseE2ELanguageModel, type E2ELanguageModel, type E2ELmSearchParams } from '@nominy/babel-inference-core/e2e-lm';
@@ -48,7 +49,7 @@ const SEGMENTATION_SIDECAR_PATH = 'e2e/segmentation.json';
 /** `llmEncoder` exists only in bundles whose e2e/text-decoder.json declares an LLM-only encoder; its graph is built
  * in memory from the shared graph and the declared byte patch (the path is a label, not a bundle file). */
 const NEURAL_GRAPHS = { e2e: E2E_GRAPH_PATH, segmentation: 'e2e/segmentation.onnx', edges: 'e2e/edges.onnx',
-  llmEncoder: LFM3_LLM_ENCODER_GRAPH_PATH } as const;
+  vocalGuard: 'e2e/vocal-guard.onnx', llmEncoder: LFM3_LLM_ENCODER_GRAPH_PATH } as const;
 type GraphKey = keyof typeof NEURAL_GRAPHS;
 const E2E_PLACEMENT_PATH = 'e2e/gpu-placement.json';
 const E2E_TEXT_RESOURCES_PATH = 'e2e/text-resources.json';
@@ -496,10 +497,13 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
   }
 
   async function getPlacementPolicy(): Promise<PlacementPolicy> {
-    // The policy covers exactly the bundle's graphs: the LLM-only encoder only when the text decoder declares it.
-    placementPolicyPromise ??= Promise.all([cachedJson(E2E_PLACEMENT_PATH), getTextDecoderDeclaration()])
-      .then(([value, declaration]) => validatePlacementPolicy(value,
-        Object.keys(NEURAL_GRAPHS).filter(key => key !== 'llmEncoder' || declaration?.encoder), 'babel-e2e-tag-gpu-placement-v1'))
+    // The policy covers exactly the bundle's graphs: llmEncoder when declared, vocalGuard for segmentation-v3.
+    placementPolicyPromise ??= Promise.all([cachedJson(E2E_PLACEMENT_PATH), getTextDecoderDeclaration(), getSegmentationModel()])
+      .then(([value, declaration, segmentation]) => validatePlacementPolicy(value,
+        Object.keys(NEURAL_GRAPHS).filter(key =>
+          (key !== 'llmEncoder' || Boolean(declaration?.encoder)) &&
+          (key !== 'vocalGuard' || segmentation.schema === 'babel-e2e-segmentation-v3')
+        ), 'babel-e2e-tag-gpu-placement-v1'))
       .catch(error => { placementPolicyPromise = null; throw error; });
     return placementPolicyPromise;
   }
@@ -627,7 +631,10 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     const required = largestInitializerBytes(placement);
     const llmEncoder = key === 'llmEncoder' ? await getLlmEncoderModel() : null;
     const e2eModel = key === 'e2e' ? await getE2EModel() : llmEncoder;
-    const graphBytes = e2eModel ? e2eModel.graphBytes : (await getSegmentationModel()).graphs[key as 'segmentation' | 'edges'].bytes;
+    const segmentation = e2eModel ? null : await getSegmentationModel();
+    const graphBytes = e2eModel ? e2eModel.graphBytes
+      : key === 'vocalGuard' ? segmentation!.graphs.vocalGuard!.bytes
+      : segmentation!.graphs[key as 'segmentation' | 'edges'].bytes;
     await requireHardwareGpu(required);
     if (placement.path !== path) throw new Error(`GPU placement policy describes a different graph than ${path}.`);
     const bytes = llmEncoder ? await patchedLlmEncoderGraph(llmEncoder.graphSha256) : await cachedArrayBuffer(path);
@@ -643,7 +650,11 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
       throw new Error('This GPU can’t run local models. Use Remote GPU instead.');
     }
     const inputs = e2eModel ? [...E2E_INPUTS, ...e2eModel.audioEmbeddings ? [E2E_AUDIO_TOKEN_INPUT] : []]
-      : key === 'segmentation' ? ['own_features', 'other_features', 'energy', 'valid'] : ['windows'];
+      : key === 'segmentation'
+        ? (segmentation!.schema === 'babel-e2e-segmentation-v3'
+          ? ['own_features', 'other_features', 'energy', 'ctc_aux', 'guard_aux', 'valid']
+          : ['own_features', 'other_features', 'energy', 'valid'])
+        : key === 'vocalGuard' ? ['mel_db'] : ['windows'];
     const outputs = e2eModel ? [...E2E_LANE_OUTPUTS, ...e2eModel.angleLogits ? [E2E_ANGLE_OUTPUT] : [],
       ...e2eModel.audioEmbeddings ? [E2E_EMBEDDINGS_OUTPUT] : []] : ['logits'];
     const missing = [...inputs.filter(name => !session.inputNames.includes(name)), ...outputs.filter(name => !session.outputNames.includes(name))];
@@ -858,36 +869,48 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     return promise;
   }
 
-  async function inferLearnedRows(own: SharedLane, peer: SegmentationPeer<Uint16Array> | null, callbacks?: InferenceCallbacks): Promise<LearnedRow[]> {
-    if (!own.frames) return [];
-    const sidecar = await getSegmentationModel(), session = await getNeuralSession('segmentation');
-    const probabilities = new Float32Array(own.frames * 3);
-    for (const chunk of segmentationChunks(own.frames)) {
-      const packed = packSegmentationChunk(own.features, peer?.features ?? null, own.db, peer?.db ?? null, chunk);
-      const inputs = {
-        own_features: new ort.Tensor('float16', packed.own, [1, chunk.frames, SHARED_FEATURE_DIM]),
-        other_features: new ort.Tensor('float16', packed.other, [1, chunk.frames, SHARED_FEATURE_DIM]),
-        energy: new ort.Tensor('float32', packed.energy, [1, chunk.frames, 6]),
-        valid: new ort.Tensor('bool', packed.mask, [1, chunk.frames])
-      };
+  async function inferVocalGuard10ms(mel: Uint16Array, frames: number, guardDb: Float32Array, lane: string, callbacks?: InferenceCallbacks): Promise<Float32Array> {
+    const probs = new Float32Array(frames * 2);
+    if (!frames) return probs;
+    const session = await getNeuralSession('vocalGuard');
+    const runChunk = async (lo: number, hi: number, keepStart: number, keepEnd: number) => {
+      const length = hi - lo;
+      const buf = new Float32Array(length * 65);
+      for (let t = 0; t < length; t++) {
+        const src = (lo + t) * 64, dst = t * 65;
+        for (let b = 0; b < 64; b++) buf[dst + b] = edgeHalfToFloat(mel[src + b]!);
+        buf[dst + 64] = guardDb[lo + t] ?? -100;
+      }
+      const input = new ort.Tensor('float32', buf, [1, length, 65]);
       let outputs: ort.InferenceSession.ReturnType;
-      try { outputs = await session.run(inputs, ['logits']); }
-      finally { for (const input of Object.values(inputs)) input.dispose(); }
+      try { outputs = await session.run({ mel_db: input }, ['logits']); } finally { input.dispose(); }
       try {
-        const logits = tensorScores(outputs.logits, chunk.frames, 3, 'segmentation logits');
-        if (!(logits instanceof Float32Array)) throw new Error('Segmentation logits must remain FP32.');
-        for (let frame = chunk.coreStart; frame < chunk.coreEnd; frame++) for (let channel = 0; channel < 3; channel++) {
-          const logit = logits[(frame - chunk.start) * 3 + channel];
-          if (!Number.isFinite(logit)) throw new Error('Segmentation head returned nonfinite logits.');
-          probabilities[frame * 3 + channel] = 1 / (1 + Math.exp(-logit));
+        const logits = tensorScores(outputs.logits, length, 2, 'vocalGuard logits');
+        if (!(logits instanceof Float32Array)) throw new Error('VocalGuard logits must remain FP32.');
+        for (let t = keepStart; t < keepEnd; t++) {
+          const base = (t - lo) * 2;
+          const lv = logits[base]!, lf = logits[base + 1]!;
+          if (!Number.isFinite(lv) || !Number.isFinite(lf)) throw new Error('VocalGuard returned nonfinite logits.');
+          probs[t * 2] = 1 / (1 + Math.exp(-lv));
+          probs[t * 2 + 1] = 1 / (1 + Math.exp(-lf));
         }
       } finally { for (const output of Object.values(outputs)) output.dispose(); }
-      emitInferenceProgress(callbacks, { phase: 'learned-rows', model: NEURAL_GRAPHS.segmentation, lane: own.lane,
-        completed: chunk.coreEnd, total: own.frames, unit: 'frames' });
+    };
+    if (frames <= 12000) {
+      await runChunk(0, frames, 0, frames);
+      emitInferenceProgress(callbacks, { phase: 'learned-rows', model: NEURAL_GRAPHS.vocalGuard, lane, completed: frames, total: frames, unit: 'frames' });
+    } else {
+      const core = 6000, ctx = 400;
+      for (let s = 0; s < frames; s += core) {
+        const e = Math.min(frames, s + core);
+        await runChunk(Math.max(0, s - ctx), Math.min(frames, e + ctx), s, e);
+        emitInferenceProgress(callbacks, { phase: 'learned-rows', model: NEURAL_GRAPHS.vocalGuard, lane, completed: e, total: frames, unit: 'frames' });
+      }
     }
-    const candidates = segmentationCandidates(probabilities, own.db);
-    if (!candidates.length) return [];
-    // Cache the FP16 mel once; statistics and edge requests read it without a second frontend pass.
+    return probs;
+  }
+
+  async function extractEdgeMelAndStats(own: SharedLane, sidecar: SegmentationModel, callbacks?: InferenceCallbacks) {
     const reader = createEdgeMelReader(own.raw, sidecar.edge), statistics = createEdgeStatisticsAccumulator(reader.frames);
     const mel = new Uint16Array(reader.frames * 64), batchFrames = 512;
     for (let first = 0; first < reader.frames; first += batchFrames) {
@@ -908,24 +931,79 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         completed: first + count / 64, total: reader.frames, unit: 'frames' });
       await yieldCpuSlice();
     }
-    const stats = statistics.finish(), requests = [...segmentationEdgeRequests(candidates)];
+    return { mel, frames: reader.frames, stats: statistics.finish() };
+  }
+
+  async function inferLearnedRows(own: SharedLane, peer: SegmentationPeer<Uint16Array> | null, model: E2EModel, callbacks?: InferenceCallbacks): Promise<LearnedRow[]> {
+    if (!own.frames) return [];
+    const sidecar = await getSegmentationModel(), v3 = sidecar.schema === 'babel-e2e-segmentation-v3';
+    const effectivePeer = sidecar.standalone ? null : peer;
+    let cachedMel: { mel: Uint16Array; frames: number; stats: ReturnType<ReturnType<typeof createEdgeStatisticsAccumulator>['finish']> } | null = null;
+    let ctcAux: Float32Array | null = null;
+    let guardProbs: Float32Array | null = null;
+    let guardAux: Float32Array | null = null;
+    if (v3) {
+      cachedMel = await extractEdgeMelAndStats(own, sidecar, callbacks);
+      guardProbs = await inferVocalGuard10ms(cachedMel.mel, cachedMel.frames, vocalGuardDbfs(own.raw), own.lane, callbacks);
+      ctcAux = extractSegmentationCtcAux(own.logProbs, own.frames, model.config.vocabularySize, model.config.blankId, model.config.tokenizer.squareIds);
+      guardAux = poolVocalGuardAux(guardProbs, own.frames);
+    }
+    const session = await getNeuralSession('segmentation');
+    const probabilities = new Float32Array(own.frames * 3);
+    for (const chunk of segmentationChunks(own.frames)) {
+      const packed = packSegmentationChunk(own.features, effectivePeer?.features ?? null, own.db, effectivePeer?.db ?? null, chunk);
+      const aux = v3 ? packSegmentationAuxChunk(ctcAux!, guardAux!, chunk) : null;
+      const inputs: Record<string, ort.Tensor> = {
+        own_features: new ort.Tensor('float16', packed.own, [1, chunk.frames, SHARED_FEATURE_DIM]),
+        other_features: new ort.Tensor('float16', packed.other, [1, chunk.frames, SHARED_FEATURE_DIM]),
+        energy: new ort.Tensor('float32', packed.energy, [1, chunk.frames, 6]),
+        ...aux ? {
+          ctc_aux: new ort.Tensor('float32', aux.ctcAux, [1, chunk.frames, 4]),
+          guard_aux: new ort.Tensor('float32', aux.guardAux, [1, chunk.frames, 4])
+        } : {},
+        valid: new ort.Tensor('bool', packed.mask, [1, chunk.frames])
+      };
+      let outputs: ort.InferenceSession.ReturnType;
+      try { outputs = await session.run(inputs, ['logits']); }
+      finally { for (const input of Object.values(inputs)) input.dispose(); }
+      try {
+        const logits = tensorScores(outputs.logits, chunk.frames, 3, 'segmentation logits');
+        if (!(logits instanceof Float32Array)) throw new Error('Segmentation logits must remain FP32.');
+        for (let frame = chunk.coreStart; frame < chunk.coreEnd; frame++) for (let channel = 0; channel < 3; channel++) {
+          const logit = logits[(frame - chunk.start) * 3 + channel];
+          if (!Number.isFinite(logit)) throw new Error('Segmentation head returned nonfinite logits.');
+          probabilities[frame * 3 + channel] = 1 / (1 + Math.exp(-logit));
+        }
+      } finally { for (const output of Object.values(outputs)) output.dispose(); }
+      emitInferenceProgress(callbacks, { phase: 'learned-rows', model: NEURAL_GRAPHS.segmentation, lane: own.lane,
+        completed: chunk.coreEnd, total: own.frames, unit: 'frames' });
+    }
+    const candidates = segmentationCandidates(probabilities, own.db, sidecar.decoder);
+    if (!candidates.length) return [];
+    // Cache the FP16 mel once; statistics and edge requests read it without a second frontend pass.
+    const { mel, stats } = cachedMel ?? await extractEdgeMelAndStats(own, sidecar, callbacks);
+    const requests = [...segmentationEdgeRequests(candidates)];
     const starts: (number | null)[] = new Array(candidates.length).fill(null), ends = starts.slice();
     const edgeSession = await getNeuralSession('edges');
+    const halfWindow = sidecar.decoder.halfWindowFrames, edgeWidth = 2 * halfWindow + 1, edgeChannels = v3 ? 77 : 71;
     for (let first = 0; first < requests.length; first += 64) {
       const batch = requests.slice(first, first + 64);
-      const packed = packEdgeWindows(batch, own.db, peer?.edgeDb ?? null, stats, (frame, target) => {
+      const melReader = (frame: number, target: Float32Array) => {
         for (let band = 0; band < 64; band++) target[band] = edgeHalfToFloat(mel[frame * 64 + band]);
-      });
-      const input = new ort.Tensor('float32', packed.data, [batch.length, 61, 71]);
+      };
+      const packed = v3
+        ? packEdgeWindowsV3(batch, own.db, effectivePeer?.edgeDb ?? null, probabilities, ctcAux!, guardProbs!, stats, melReader)
+        : packEdgeWindows(batch, own.db, effectivePeer?.edgeDb ?? null, stats, melReader);
+      const input = new ort.Tensor('float32', packed.data, [batch.length, edgeWidth, edgeChannels]);
       let outputs: ort.InferenceSession.ReturnType;
       try { outputs = await edgeSession.run({ windows: input }, ['logits']); } finally { input.dispose(); }
       try {
         const logits = outputs.logits;
         if (logits?.type !== 'float32' || !(logits.data instanceof Float32Array) || logits.dims.length !== 2 ||
-            logits.dims[0] !== batch.length || logits.dims[1] !== 61 || logits.data.some(x => !Number.isFinite(x))) {
+            logits.dims[0] !== batch.length || logits.dims[1] !== edgeWidth || logits.data.some(x => !Number.isFinite(x))) {
           throw new Error('Edge head returned invalid FP32 logits.');
         }
-        decodeEdgeLogits(logits.data, packed.valid, batch).forEach((seconds, index) => {
+        decodeEdgeLogits(logits.data, packed.valid, batch, halfWindow).forEach((seconds, index) => {
           (batch[index].kind === 0 ? starts : ends)[batch[index].row] = seconds;
         });
       } finally { for (const output of Object.values(outputs)) output.dispose(); }
@@ -933,7 +1011,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         completed: first + batch.length, total: requests.length, unit: 'edges' });
     }
     // The accepted boundary clock is ceil(N/160)*10ms, not the raw duration or CTC frame count.
-    return learnedRowSamples(assembleSegmentationRows(candidates, starts, ends));
+    return learnedRowSamples(assembleSegmentationRows(candidates, starts, ends, sidecar.decoder.padStartSeconds, sidecar.decoder.padEndSeconds));
   }
 
   /** One learned row through the LLM text decoder: the row's 16 kHz lane audio (rows over the declared whole-row limit,
@@ -1016,7 +1094,7 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
     for (let laneIndex = 0; laneIndex < shared.length; laneIndex++) {
       const own = shared[laneIndex];
       activePipelineLane = own.lane;
-      const lane = { own, rows: await inferLearnedRows(own, segmentationPeer(shared, laneIndex, own.frames, SHARED_FEATURE_DIM, multiPeer), callbacks) };
+      const lane = { own, rows: await inferLearnedRows(own, segmentationPeer(shared, laneIndex, own.frames, SHARED_FEATURE_DIM, multiPeer), model, callbacks) };
       encoded.push(lane);
       await onLane(lane);
     }
@@ -1179,7 +1257,9 @@ export function createInferenceRuntime(dependencies: InferenceRuntimeDependencie
         runtime: 'onnxruntime-web', executionProviders: Object.freeze(['webgpu']), inputDtype: 'float16', audio: 'original', llm: mode === 'llm',
         ...declaration && mode === 'llm' ? { textDecoder: Object.freeze({ declaration: LFM3_TEXT_DECODER_PATH, sha256: declaration.sha256,
           graph: declaration.graph, precision: declaration.precision, runtime: 'onnxruntime-web-1.30', decoding: 'greedy' }) } : {} }),
-      segmentation: Object.freeze({ graphs: [NEURAL_GRAPHS.segmentation, NEURAL_GRAPHS.edges],
+      segmentation: Object.freeze({ graphs: requestedGraphs.has('vocalGuard')
+          ? [NEURAL_GRAPHS.segmentation, NEURAL_GRAPHS.edges, NEURAL_GRAPHS.vocalGuard]
+          : [NEURAL_GRAPHS.segmentation, NEURAL_GRAPHS.edges],
         sidecarSha256: INFERENCE_RELEASE.resources[SEGMENTATION_SIDECAR_PATH], frontendSha256: INFERENCE_RELEASE.resources[E2E_FRONTEND_PATH],
         acousticEncoders: 1, pairedLanes: true, audio: 'original-mono-resample-poly', activityAdmission: false }),
       execution: executionDiagnostic()

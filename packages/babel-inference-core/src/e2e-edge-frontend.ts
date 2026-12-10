@@ -133,25 +133,99 @@ export function packEdgeWindows(requests: readonly EdgeRequest[], ownDb: Float32
   return { data, valid };
 }
 
+/** Exact 10ms dBFS aligned to [160k, 160(k+1)), zero-padded tail, matching train_vocal_guard.MelDbFrontend. */
+export function vocalGuardDbfs(samples: Float32Array): Float32Array {
+  const frames = Math.ceil(samples.length / 160);
+  const out = new Float32Array(frames);
+  for (let frame = 0; frame < frames; frame++) {
+    const lo = frame * 160, hi = Math.min(samples.length, lo + 160);
+    let sum = 0;
+    for (let i = lo; i < hi; i++) sum += samples[i]! * samples[i]!;
+    out[frame] = Math.max(-100, 10 * Math.log10(sum / 160 + 1e-10));
+  }
+  return out;
+}
+
+/** Pack a caller-bounded v3 batch [E,101,77] matching scripts/unified_v3/train_edges_v3.build_windows_v3.
+ * Columns: mel64, own/peer dB2, segProbs3 (40ms->10ms), ctcAux4 (40ms->10ms), guardProbs2 (10ms), kind1, pos1. */
+export function packEdgeWindowsV3(
+  requests: readonly EdgeRequest[],
+  ownDb: Float32Array,
+  otherDb: Float32Array | null,
+  segProbs: Float32Array,
+  ctcAux: Float32Array,
+  guardProbs: Float32Array,
+  stats: EdgeMelStatistics,
+  melFrame: (frame: number, target: Float32Array) => void
+) {
+  if (stats.mean.length !== 64 || stats.std.length !== 64) throw new Error('Invalid lane mel statistics.');
+  const half = 50, width = 101, channels = 77;
+  const data = new Float32Array(requests.length * width * channels), valid = new Uint8Array(requests.length * width);
+  const mel = new Float32Array(64), floor = f(SEGMENTATION_DB_FLOOR);
+  const padDb = f(f(floor + 50) * f(1 / 20));
+  const segFrames = Math.floor(segProbs.length / 3), ctcFrames = Math.floor(ctcAux.length / 4);
+  const guardFrames = Math.floor(guardProbs.length / 2);
+  for (let edge = 0; edge < requests.length; edge++) {
+    const kindVal = requests[edge]!.kind === 0 ? 1 : -1;
+    const centre = requests[edge]!.centre;
+    for (let position = 0; position < width; position++) {
+      const frame = centre - half + position, at = (edge * width + position) * channels;
+      const inside = frame >= 0 && frame < ownDb.length;
+      valid[edge * width + position] = +(frame >= 0 && frame <= ownDb.length);
+      if (inside) {
+        melFrame(frame, mel);
+        for (let band = 0; band < 64; band++) {
+          data[at + band] = f(f(mel[band]! - stats.mean[band]!) / Math.max(f(1e-3), stats.std[band]!));
+        }
+        data[at + 64] = f(f(ownDb[frame]! + 50) * f(1 / 20));
+        data[at + 65] = f(f((otherDb?.[frame] ?? floor) + 50) * f(1 / 20));
+        const f40 = frame >> 2;
+        if (f40 < segFrames) {
+          data[at + 66] = segProbs[f40 * 3]!;
+          data[at + 67] = segProbs[f40 * 3 + 1]!;
+          data[at + 68] = segProbs[f40 * 3 + 2]!;
+        }
+        if (f40 < ctcFrames) {
+          data[at + 69] = ctcAux[f40 * 4]!;
+          data[at + 70] = ctcAux[f40 * 4 + 1]!;
+          data[at + 71] = ctcAux[f40 * 4 + 2]!;
+          data[at + 72] = ctcAux[f40 * 4 + 3]!;
+        }
+        if (frame < guardFrames) {
+          data[at + 73] = guardProbs[frame * 2]!;
+          data[at + 74] = guardProbs[frame * 2 + 1]!;
+        }
+      } else {
+        data[at + 64] = padDb;
+        data[at + 65] = padDb;
+      }
+      data[at + 75] = kindVal;
+      data[at + 76] = (position - half) / half;
+    }
+  }
+  return { data, valid };
+}
+
 /** Masked softmax uses Python's -1e4 sentinel, then argmax in probability space;
  * 1e-9 ties choose the LOWER middle tied position (not the first). */
-export function decodeEdgeLogits(logits: Float32Array, valid: Uint8Array, requests: readonly EdgeRequest[]): (number | null)[] {
-  if (logits.length !== requests.length * 61 || valid.length !== logits.length) throw new Error('Edge output shape mismatch.');
-  const result: (number | null)[] = [], probs = new Float32Array(61);
+export function decodeEdgeLogits(logits: Float32Array, valid: Uint8Array, requests: readonly EdgeRequest[], halfWindow = 30): (number | null)[] {
+  const width = 2 * halfWindow + 1;
+  if (logits.length !== requests.length * width || valid.length !== logits.length) throw new Error('Edge output shape mismatch.');
+  const result: (number | null)[] = [], probs = new Float32Array(width);
   for (let edge = 0; edge < requests.length; edge++) {
-    const offset = edge * 61;
+    const offset = edge * width;
     let maximum = -Infinity, any = false;
-    for (let j = 0; j < 61; j++) { maximum = Math.max(maximum, valid[offset + j] ? logits[offset + j] : -1e4); any ||= !!valid[offset + j]; }
+    for (let j = 0; j < width; j++) { maximum = Math.max(maximum, valid[offset + j] ? logits[offset + j] : -1e4); any ||= !!valid[offset + j]; }
     if (!any) { result.push(null); continue; }
     let sum = 0;
-    for (let j = 0; j < 61; j++) { probs[j] = Math.exp((valid[offset + j] ? logits[offset + j] : -1e4) - maximum); sum += probs[j]; }
+    for (let j = 0; j < width; j++) { probs[j] = Math.exp((valid[offset + j] ? logits[offset + j] : -1e4) - maximum); sum += probs[j]; }
     let best = -1;
-    for (let j = 0; j < 61; j++) { probs[j] = valid[offset + j] ? probs[j] / sum : -1; best = Math.max(best, probs[j]); }
+    for (let j = 0; j < width; j++) { probs[j] = valid[offset + j] ? probs[j] / sum : -1; best = Math.max(best, probs[j]); }
     let ties = 0;
     for (const value of probs) if (value >= best - 1e-9) ties++;
     let rank = Math.floor((ties - 1) / 2), chosen = 0;
-    for (let j = 0; j < 61; j++) if (probs[j] >= best - 1e-9 && rank-- === 0) { chosen = j; break; }
-    result.push(Math.round((requests[edge].centre - 30 + chosen) * 1e4) / 1e6);
+    for (let j = 0; j < width; j++) if (probs[j] >= best - 1e-9 && rank-- === 0) { chosen = j; break; }
+    result.push(Math.round((requests[edge].centre - halfWindow + chosen) * 1e4) / 1e6);
   }
   return result;
 }
