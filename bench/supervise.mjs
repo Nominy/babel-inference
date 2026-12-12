@@ -17,9 +17,11 @@ child.once('error',error=>event('spawn-failed',{message:error.message}));
 child.once('close',(code,signal)=>{
  clearInterval(heartbeat);
  let latest;try{latest=JSON.parse(fs.readFileSync(path.join(out,'status.json'),'utf8'));}catch{}
- const terminalAt=Date.parse(latest?.updatedAt??latest?.heartbeat??latest?.lastActivityAt??latest?.lastActivity??latest?.at??'');
- if(!latest||!['completed','failed','stopped'].includes(latest.status??latest.state??latest.phase)||!Number.isFinite(terminalAt)||terminalAt<Date.parse(start)){
+ const terminalAt=Date.parse(latest?.updatedAt??latest?.heartbeatAt??latest?.heartbeat??latest?.lastActivityAt??latest?.lastActivity??latest?.at??'');
+ const terminal=latest?.status??latest?.state??latest?.phase;
+ const fresh=Number.isFinite(terminalAt)&&terminalAt>=Date.parse(start);
+ if(!['completed','failed','stopped'].includes(terminal)||!fresh){
   atomic('status.json',{...latest,status:'failed',heartbeat:new Date().toISOString(),exitCode:code,signal,reason:'Workload exited without a current terminal receipt; see process.log and supervisor-events.jsonl'});
  }
- event(code===0?'completed':code===75?'stopped':'failed',{exitCode:code,signal});fs.closeSync(log);process.exitCode=code??1;
+ event(code===0?'completed':code===75||(code===3&&terminal==='stopped'&&fresh)?'stopped':'failed',{exitCode:code,signal});fs.closeSync(log);process.exitCode=code??1;
 });
