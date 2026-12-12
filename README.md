@@ -12,6 +12,36 @@ npm test
 
 Consumers (for example `drafting/gold-drafting-extension`) depend on `file:../../shared/babel-inference/packages/<name>` and install after this workspace.
 
+## D1 local decision inference
+
+`packages/babel-lfm3` owns the pinned D1-Omni-2B tokenizer, choice readout, audio frontend and WebGPU decoder. The [parent setup](../../README.md#experimental-on-device-decision-models) provisions model files. No model files or native runtime are fetched at inference time. The short-row stock reference follows [Liquid's WebGPU export guidance](https://huggingface.co/LiquidAI/d1-Omni-2B-ONNX). D1's set attention is bidirectional over state; the existing causal LFM3 audio KV decoder is not a replacement.
+
+`bench/export-d1-tiles.mjs` extracts 37 subgraphs from the SHA-pinned decoder without rewriting its weights. `src/d1-tiled-decoder.ts` stages one shard at a time; convolution carries its seven-position state, rotations use absolute positions, and FFNs run on 256-token chunks. `src/d1-tiled-attention.ts` evaluates grouped Q/K/V with a split softmax over 64-key tiles, FP32 accumulators and a bounded partial buffer. Full layers preserve state/question visibility; sliding layers retain the 256-position causal window. The computation still scales quadratically for full layers. Only allocation and dispatch sizes are bounded; latency is not constant.
+
+The browser parity and full-guide gates run under a named psmux owner from the parent checkout:
+
+```powershell
+$bench = 'shared/babel-inference/packages/babel-lfm3/bench'
+psmux new-session -d -s d1-parity -- node "$bench/run-d1-tiled.mjs" $run .runs/d1-parity parity
+# After parity passes; use a fresh run directory if the source or inputs change.
+bun reviewer/review-backend/scripts/local-decision-fixture.ts filler-commas | Set-Content -Encoding utf8NoBOM .runs/d1-input.json
+psmux new-session -d -s d1-guide -- node "$bench/run-d1-tiled.mjs" $run .runs/d1-guide .runs/d1-input.json
+```
+
+Attach with `psmux attach -t NAME`. Each directory has `status.json`, `events.jsonl`, `console.log`, `layer.json`, checkpoint bytes and terminal `exit.json`. Create `STOP` to stop; remove it and repeat the same command to resume the last validated layer. A partial layer restarts. A forced kill can lose progress since the last atomic checkpoint. Use `--stop-at=0` to exercise recovery after embeddings. Browser inference is restricted to the loopback harness; no caller evidence is logged. `result.json` is inference output, `quality.json` checks labeled choices separately: **exit 0 does not certify model accuracy**.
+
+Measured on an RTX 5060 Ti with competing VRAM users: the 455-token, two-question parity case matched both stock choices (largest absolute probability difference 0.0099). The full 20,899-token `filler-commas` row completed in 584 s including setup and checkpoints, but missed the required template. These are single cases, not a quality or latency benchmark. Do not enable automatic grading on this evidence.
+
+**Diagnosing an answer.** Generate `local-decision-fixture.ts --circuit-controls` for a multi-edit, full-guide gate. Append `--balance-codes` to run the experimental cyclic readout, which is not in the extension. Pass the resulting JSON to `run-d1-tiled.mjs` as above, adding `--trace-slots`. `result.json` separates physical answer slots from any pooled decisions; `quality.json` scores logical edits, not permutations. The diagnostic graph records the embedding and the residual before and after each MLP **only at answer slots** in `trace/`; full hidden-state checkpoints support resume. Treat these files as sensitive activations.
+
+`python packages/babel-lfm3/bench/trace-d1-readout.py RUN MODEL_DIR QUESTION TARGET [--foil LABEL]` (from this workspace, NumPy required) reconstructs the head from the pinned int8 rows, zero points, scales and final RMS norm. Signed mixer/MLP writes telescope to the target-minus-foil logit difference for their final winning token forms. These are **direct residual contributions**, not the total causal effect of removing an earlier layer.
+
+In trace mode the runner additionally retains the layer-22 and layer-23 inputs and their matching SHA receipts in `checkpoint/` (two extra FP16 hidden states). To test heads causally, run `packages/babel-lfm3/bench/run-d1-heads.mjs` in a named psmux session with arguments `PROVISIONED TRACE_RUN TRACE_RUN/checkpoint FIXTURE OUTPUT`. `STOP` and resume use the same controls; `--stop-after-tile=0` exercises recovery. Verified Q/K/V tiles and completed intervention slots persist in `OUTPUT/cache`. Pass `--heads OUTPUT` to the Python readout. The probe zeros each layer-22 head **at the selected answer position only**, recomputes the output projection and both downstream MLPs and the last convolution with the original seven predecessor tokens. Compare the unmodified replay and the recorded-layer-23-input control against the original before interpreting a head effect. None of these experiments modify the weights.
+
+The frozen failing comma row was reproduced with unchanged probabilities. An independent FP64 projection of its saved residual recovered the WebGPU target-minus-end-mark margin to 0.003 logits. No individual final global head ablation selected the correct template. Removing head 11 had the largest favorable margin change (+0.543 logits), but selected *redundant* comma for a comma insertion. For evidence-key interventions, `bun packages/babel-lfm3/bench/d1-evidence-spans.ts MODEL_DIR FIXTURE TRACE_RUN` emits the token ranges. `run-d1-heads.mjs --bias=SPANS.json` compares zero, fourfold and evidence-only odds on those keys; `--reuse=PRIOR_HEAD_RUN` reuses verified Q/K/V instead of recomputing projections. These are research interventions, not production head patches.
+
+Balancing every code position improved a compact evidence-in-state diagnostic from 2/6 to 5/6, but the 22,630-token full-guide gate returned `none` on all four edits (1/4 correct, 0/3 positive findings). The comparator's comma score was higher on the negative than on either positive. Neither a global confidence threshold nor tuning a single option's constant bias separates those cases. The balanced readout stays under `bench/`, not in the deployed decision path. A trained local readout needs independently adjudicated edit→template/none/referral labels and a recording-disjoint holdout; model suggestions and unreviewed cards are not targets.
+
 ## Packages
 
 ### `@nominy/babel-inference-core`

@@ -22,6 +22,12 @@ test('fresh updatedAt terminal receipts are not relabeled as failed after proces
   assert.equal(status.completed, 7);
   assert.equal(status.reason, undefined);
 });
+test('a stopped browser run with a fresh heartbeat and exit 3 retains its checkpoint status', t => {
+  const {result,status}=run(t,"import fs from 'node:fs'; import path from 'node:path'; fs.writeFileSync(path.join(import.meta.dirname,'status.json'),JSON.stringify({state:'stopped',heartbeatAt:new Date().toISOString(),layers:{done:12}}));process.exitCode=3;");
+  assert.equal(result.status,3);
+  assert.equal(status.status??status.state,'stopped');
+  assert.equal(status.layers.done,12);
+});
 test('an old successful receipt cannot certify a new process that writes no terminal result', t => {
   const { status } = run(t, '', { state: 'completed', updatedAt: '2000-01-01T00:00:00.000Z', completed: 7, total: 7 });
   assert.equal(status.status, 'failed');
