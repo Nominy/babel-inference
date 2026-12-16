@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { sha256 } from '@noble/hashes/sha2.js';
-import { cacheName, downloadBase, textAssets, textBytes, type InstallerMessage, type InstallPhase } from './d1-text-install';
+import { installProfiles, downloadBase, type InstallTarget, type InstallerMessage, type InstallPhase } from './d1-text-install';
 
 const CHUNK = 16*1024*1024;
 const send = (message: InstallerMessage) => self.postMessage(message);
@@ -20,17 +20,18 @@ async function checkpoint(dir:FileSystemDirectoryHandle,name:string,r:Receipt){
   const s=await (await dir.getFileHandle(name,{create:true})).createWritable();
   try{await s.write(JSON.stringify(r));await s.close();}catch(e){await s.abort().catch(()=>{});throw e;}
 }
-async function install(signal:AbortSignal){
+async function install(target:InstallTarget,signal:AbortSignal){
+  const {assets,bytes,cacheName}=installProfiles[target];
   const root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle(cacheName,{create:true});
   const files:[string,File][]=[];let accepted=0,received=0,networkStart=0,last=0;
-  for(const spec of textAssets){
+  for(const spec of assets){
     signal.throwIfAborted();const {name,size,digest}=spec,meta=digest+'.json';
     const handle=await dir.getFileHandle(digest,{create:true});let r=await receipt(dir,meta,size);
     const f=await handle.getFile();
     const report=(phase:InstallPhase,pos:number,durable:number,force=false)=>{
       const now=performance.now();if(!force && now-last<200)return;last=now;
       const rate=networkStart&&received?received/Math.max(.001,(now-networkStart)/1000):0;
-      send({type:'progress',progress:{phase,name,filesDone:files.length,done:accepted+pos,durable:accepted+durable,fileBytes:pos,fileTotal:size,rate,etaSeconds:phase==='downloading'&&rate?Math.ceil((textBytes-accepted-pos)/rate):null}});
+      send({type:'progress',progress:{phase,name,filesDone:files.length,done:accepted+pos,durable:accepted+durable,fileBytes:pos,fileTotal:size,rate,etaSeconds:phase==='downloading'&&rate?Math.ceil((bytes-accepted-pos)/rate):null}});
     };
     if(r?.complete&&r.hash===digest&&r.bytes===size&&f.size===size){files.push([name,f]);accepted+=size;continue;}
     if(!r || r.complete || f.size<r.bytes)r=null;
@@ -65,14 +66,21 @@ async function install(signal:AbortSignal){
     }finally{io.close();}
     files.push([name,await handle.getFile()]);accepted+=size;
   }
-  signal.throwIfAborted();send({type:'ready',files});
+  signal.throwIfAborted();return files;
 }
 self.onmessage=async({data})=>{
   if(data==='pause'){active?.abort();return;}
-  if(active||data!=='install'&&data!=='remove')return;
+  if(active||data!=='install'&&data!=='install-audio'&&data!=='remove')return;
+  const target=data==='install-audio'?'audio':'text';
+  const {cacheName}=installProfiles[target];
   const control=new AbortController();active=control;
-  try{await navigator.locks.request(cacheName,{mode:'exclusive',signal:control.signal},async()=>{
-    if(data==='install')await install(control.signal);
-    else{const root=await navigator.storage.getDirectory();await root.removeEntry(cacheName,{recursive:true}).catch(e=>{if(e.name!=='NotFoundError')throw e;});send({type:'removed'});}
-  });}catch(e){if(control.signal.aborted)send({type:'paused'});else send({type:'error',message:e instanceof DOMException&&e.name==='QuotaExceededError'?'Not enough device storage. Free up space, then resume.':e instanceof Error?e.message:String(e)});}finally{active=undefined;}
+  try{
+    const result=await navigator.locks.request(cacheName,{mode:'exclusive',signal:control.signal},async():Promise<InstallerMessage>=>{
+      if(data!=='remove')return {type:'ready',files:await install(target,control.signal)};
+      const root=await navigator.storage.getDirectory();
+      await root.removeEntry(cacheName,{recursive:true}).catch(e=>{if(e.name!=='NotFoundError')throw e;});
+      return {type:'removed'};
+    });
+    control.signal.throwIfAborted();send(result);
+  }catch(e){if(control.signal.aborted)send({type:'paused'});else send({type:'error',message:e instanceof DOMException&&e.name==='QuotaExceededError'?'Not enough device storage. Free up space, then resume.':e instanceof Error?e.message:String(e)});}finally{active=undefined;}
 };

@@ -5,12 +5,14 @@ import {decisionState,workspaceQuestions} from './d1-questionnaire';
 import {runTiledD1,type D1TileSource} from './d1-tiled-decoder';
 import {encodeD1Clip} from './d1-clip';
 import manifest from './d1-assets.json';
+import type {D1Reply} from './d1-channel.mjs';
 export interface LocalQuestion {id:string;label:string;question:D1Question;evidence?:unknown}
-export interface LocalDecisionTask {title:string;state:unknown;questions:LocalQuestion[];samples?:Float32Array;approval:boolean;findings?:string[]}
-export interface LocalDecisionReply {ok:boolean;error?:string;choices?:Record<string,string>}
+export type LocalDecisionTask = {
+  title:string; state:unknown; questions:LocalQuestion[]; samples?:Float32Array; findings?:string[];
+} & ({approval:boolean; handoff?:never} | {approval:false; handoff:'confidence'});
 
 /** Managed files are SHA-verified at install. The decoder stays on disk between tile reads. */
-export function mountD1Workspace(wasm:string,managed?:{files(signal:AbortSignal):Promise<ReadonlyMap<string,File>>;inUse(value:boolean):void}){
+export function mountD1Workspace(wasm:string,managed?:{files(signal:AbortSignal,audio:boolean):Promise<ReadonlyMap<string,File>>;inUse(value:boolean):void}){
   const command=document.querySelector<HTMLElement>('#model-command');
   if(command)command.textContent =
     `hf download ${manifest.model} ${manifest.files.map(([name])=>name).join(' ')} --revision ${manifest.revision} --local-dir babel-d1`;
@@ -28,13 +30,13 @@ export function mountD1Workspace(wasm:string,managed?:{files(signal:AbortSignal)
       const digest=Array.from(hash.digest(),b=>b.toString(16).padStart(2,'0')).join('');if(digest!==manifest.files.find(f=>f[0]===name)?.[2])throw Error(`Wrong model revision: ${name}`);verified.add(name);}
     return file;
   }
-  return async function run(task:LocalDecisionTask,signal?:AbortSignal):Promise<LocalDecisionReply>{
+  return async function run(task:LocalDecisionTask,signal?:AbortSignal):Promise<D1Reply>{
     if(active)return {ok:false,error:'Another D1 request is in progress.'};
     if(!managed&&!files.size)return {ok:false,error:'Select the verified model folder in the local D1 extension page first.'};
     active=new AbortController();const abort=signal?AbortSignal.any([active.signal,signal]):active.signal;
     if(folder)folder.disabled=true;managed?.inUse(true);stop.disabled=false;list.replaceChildren();source.textContent=task.title;
     try{
-      if(managed){status.textContent='Waiting for the verified local model…';const installed=await managed.files(abort);for(const [name,f] of installed){files.set(name,f);verified.add(name);}}
+      if(managed){status.textContent='Waiting for the verified local model…';const installed=await managed.files(abort,!!task.samples);for(const [name,f] of installed){files.set(name,f);verified.add(name);}}
       const json=async(name:string)=>JSON.parse(await (await asset(name,abort)).text());
       packer??=new D1Packer(new Tokenizer(await json('tokenizer.json'),await json('tokenizer_config.json')));
       const calibration=await json('calibration.json'),weights=await asset('onnx/decoder_q4f16.onnx_data',abort);
@@ -42,15 +44,24 @@ export function mountD1Workspace(wasm:string,managed?:{files(signal:AbortSignal)
       const tileSource:D1TileSource={plan:await (await local('./graphs/plan.json')).json(),graph:async name=>new Uint8Array(await (await local(`./graphs/${name}.onnx`)).arrayBuffer()),weights:async(off,size)=>new Uint8Array(await weights.slice(off,off+size).arrayBuffer())};
       const features=task.samples?await encodeD1Clip(async name=>(await asset(name,abort)).arrayBuffer(),task.samples,wasm):undefined;
       const choices:Record<string,string>=Object.create(null);let unresolved=false;
+      const probabilities:D1Reply['probabilities']=task.handoff==='confidence' ? Object.create(null) : undefined;
       for(const finding of task.findings??[]){const li=document.createElement('li');li.textContent=`Deterministic finding: ${finding}`;list.append(li);}
       for(let i=0;i<task.questions.length;i+=16){abort.throwIfAborted();
         const batch=task.questions.slice(i,i+16);
         const row=packer.pack(decisionState(task.state,batch),workspaceQuestions(batch),(features?.length??0)/2048);
         const logits=await runTiledD1(tileSource,row,wasm,{signal:abort,progress:(phase,done,total)=>{status.textContent=`Questions ${i+1}–${i+batch.length}/${task.questions.length} · ${row.ids.length} tokens · ${phase} ${done}/${total}`;}},features);
         abort.throwIfAborted();const answers=readD1Choices(row,logits,calibration.default);
-        for(const {id,label,question} of batch){const answer=answers[id],choice=answer.choice;if(choice==='__unresolved')unresolved=true;else choices[id]=choice;
+        for(const {id,label,question} of batch){const answer=answers[id],choice=answer.choice;
+          if(choice==='__unresolved')unresolved=true;
+          choices[id]=choice;
+          if(probabilities)probabilities[id]=answer.probabilities;
           const detail=question.criteria[choice],probability=(100*answer.probabilities[choice]).toFixed(1);
           const li=document.createElement('li');li.textContent=`${label}: ${choice==='__unresolved'?'Human review required':choice==='none'?'No template proposed':choice} (${probability}% model probability)${detail?' — '+(typeof detail==='string'?detail:JSON.stringify(detail)):''}`;list.append(li);}
+      }
+      if(probabilities){
+        abort.throwIfAborted();
+        status.textContent='Scores returned to Babel. Check the task for questions requiring manual review.';
+        return {ok:true,choices,probabilities};
       }
       if(unresolved)throw Error('Unresolved choices require human review. Nothing was applied.');
       if(task.approval){status.textContent='Review every choice before approving. No fields have been filled.';approve.hidden=false;

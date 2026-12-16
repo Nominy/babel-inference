@@ -22,7 +22,7 @@ export function listenD1(allow,run,ready){
       const controller=new AbortController();let dispatched=false;
       port.onDisconnect.addListener(()=>controller.abort(new Error('Task closed. No choices approved.')));
       port.onMessage.addListener(async input=>{if(dispatched)return;dispatched=true;
-        let reply;try{reply=await run(input,controller.signal);}catch(e){reply={ok:false,error:String(e?.message??e)};}
+        let reply;try{reply=await run(input,controller.signal,port.sender);}catch(e){reply={ok:false,error:String(e?.message??e)};}
         if(!controller.signal.aborted)port.postMessage(reply);
       });
       port.postMessage({ready:true});
